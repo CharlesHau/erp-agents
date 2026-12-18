@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
+    Boolean,
     CheckConstraint,
     Date,
     ForeignKey,
@@ -63,3 +64,22 @@ class ExchangeRate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     from_currency: Mapped[Currency] = relationship(foreign_keys=[from_currency_id])
     to_currency: Mapped[Currency] = relationship(foreign_keys=[to_currency_id])
+
+
+class LegalEntity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "legal_entity"
+    __table_args__ = (UniqueConstraint("code", name="uq_legal_entity_code"),)
+
+    code: Mapped[str] = mapped_column(String(4), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    country_code: Mapped[str] = mapped_column(CHAR(2), nullable=False)
+    accounting_currency_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("currency.id"), nullable=False, index=True
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+
+    accounting_currency: Mapped[Currency] = relationship(
+        foreign_keys=[accounting_currency_id]
+    )

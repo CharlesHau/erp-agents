@@ -15,3 +15,6 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Saisie des taux de change datés entre deux devises, avec un type de taux (`DEFAULT` par défaut).
 - Recherche du taux applicable à une date : taux direct, à défaut taux inverse calculé, sinon refus (RG-05).
 - Codes d'erreur homogènes pour les référentiels : doublon (`REF-DUPLICATE`), devise inconnue (`REF-UNKNOWN`), donnée invalide (`REF-INVALID`), élément introuvable (`REF-NOT-FOUND`).
+- Gestion des entités juridiques : création, consultation, liste (filtrable par statut actif/inactif) et modification du libellé, du pays et de l'activation, avec un code, un pays et une devise comptable.
+- La devise comptable d'une entité ne peut plus être changée après sa création.
+- Une devise utilisée par une entité ne peut pas être supprimée.

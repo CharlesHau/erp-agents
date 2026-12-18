@@ -11,6 +11,9 @@ from app.modules.foundation.schemas import (
     CurrencyPatch,
     ExchangeRateCreate,
     ExchangeRateOut,
+    LegalEntityCreate,
+    LegalEntityOut,
+    LegalEntityPatch,
     RateLookupOut,
 )
 
@@ -24,6 +27,16 @@ def _rate_out(r) -> ExchangeRateOut:
         rate_type=r.rate_type,
         valid_from=r.valid_from,
         rate=r.rate,
+    )
+
+
+def _entity_out(e) -> LegalEntityOut:
+    return LegalEntityOut(
+        code=e.code,
+        name=e.name,
+        country_code=e.country_code,
+        accounting_currency=e.accounting_currency.code,
+        is_active=e.is_active,
     )
 
 
@@ -85,3 +98,43 @@ def list_rates(
     return [
         _rate_out(r) for r in services.list_exchange_rates(session, from_currency, to_currency)
     ]
+
+
+@router.post(
+    "/legal-entities", response_model=LegalEntityOut, status_code=201, tags=["legal-entities"]
+)
+def create_legal_entity(body: LegalEntityCreate, session: Session = Depends(get_session)):
+    return _entity_out(
+        services.create_legal_entity(
+            session,
+            body.code,
+            body.name,
+            body.country_code,
+            body.accounting_currency,
+            body.is_active,
+        )
+    )
+
+
+@router.get("/legal-entities", response_model=list[LegalEntityOut], tags=["legal-entities"])
+def list_legal_entities(is_active: bool | None = None, session: Session = Depends(get_session)):
+    return [_entity_out(e) for e in services.list_legal_entities(session, is_active)]
+
+
+@router.get("/legal-entities/{code}", response_model=LegalEntityOut, tags=["legal-entities"])
+def read_legal_entity(code: str, session: Session = Depends(get_session)):
+    return _entity_out(services.read_legal_entity(session, code))
+
+
+@router.patch("/legal-entities/{code}", response_model=LegalEntityOut, tags=["legal-entities"])
+def patch_legal_entity(
+    code: str, body: LegalEntityPatch, session: Session = Depends(get_session)
+):
+    kwargs = {}
+    if "accounting_currency" in body.model_fields_set:
+        kwargs["accounting_currency"] = body.accounting_currency
+    return _entity_out(
+        services.update_legal_entity(
+            session, code, body.name, body.country_code, body.is_active, **kwargs
+        )
+    )

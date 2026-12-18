@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessRuleViolation
 from app.core.money import round_amount
-from app.modules.foundation.models import Currency, ExchangeRate
+from app.modules.foundation.models import Currency, ExchangeRate, LegalEntity
 from app.modules.foundation.schemas import RATE_DECIMALS
 
 _CODE_RE = re.compile(r"^[A-Z]{3}$")
@@ -204,3 +204,121 @@ def get_rate(
         "RG-05",
         f"Aucun taux {rate_type} {src.code}->{dst.code} en vigueur au {on_date.isoformat()}.",
     )
+
+
+# --- Legal entities -------------------------------------------------------
+
+_ENTITY_CODE_RE = re.compile(r"^[A-Z0-9]{1,4}$")
+_COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
+_UNSET = object()
+
+
+def _normalize_entity_code(code: str, field: str = "code") -> str:
+    value = (code or "").strip().upper()
+    if not _ENTITY_CODE_RE.fullmatch(value):
+        raise _invalid("Le code entité doit comporter 1 à 4 caractères A-Z ou 0-9.", field)
+    return value
+
+
+def _normalize_country(country_code: str) -> str:
+    value = (country_code or "").strip().upper()
+    if not _COUNTRY_RE.fullmatch(value):
+        raise _invalid("Le code pays doit comporter exactement 2 lettres A-Z.", "country_code")
+    return value
+
+
+def _normalize_entity_name(name: str) -> str:
+    if not name or not name.strip():
+        raise _invalid("Le libellé est obligatoire.", "name")
+    return name.strip()
+
+
+def _find_legal_entity(session: Session, code: str) -> LegalEntity | None:
+    return session.scalar(select(LegalEntity).where(LegalEntity.code == code))
+
+
+def create_legal_entity(
+    session: Session,
+    code: str,
+    name: str,
+    country_code: str,
+    accounting_currency: str,
+    is_active: bool = True,
+) -> LegalEntity:
+    code = _normalize_entity_code(code)
+    country_code = _normalize_country(country_code)
+    name = _normalize_entity_name(name)
+    currency = _require_currency(session, accounting_currency, "accounting_currency")
+    dup_msg = f"L'entité {code} existe déjà."
+    if _find_legal_entity(session, code):
+        raise _duplicate(dup_msg)
+    entity = LegalEntity(
+        code=code,
+        name=name,
+        country_code=country_code,
+        accounting_currency_id=currency.id,
+        is_active=is_active,
+    )
+    try:
+        with session.begin_nested():
+            session.add(entity)
+    except IntegrityError:
+        raise _duplicate(dup_msg) from None
+    entity.accounting_currency = currency
+    return entity
+
+
+def list_legal_entities(session: Session, is_active: bool | None = None) -> list[LegalEntity]:
+    stmt = select(LegalEntity)
+    if is_active is not None:
+        stmt = stmt.where(LegalEntity.is_active == is_active)
+    return list(session.scalars(stmt.order_by(LegalEntity.code)))
+
+
+def read_legal_entity(session: Session, code: str) -> LegalEntity:
+    """Entity addressed by an URL: absent -> REF-NOT-FOUND (404)."""
+    entity = _find_legal_entity(session, (code or "").strip().upper())
+    if entity is None:
+        raise BusinessRuleViolation(
+            "REF-NOT-FOUND", f"Entité {code} introuvable.", "code", status_code=404
+        )
+    return entity
+
+
+def get_legal_entity(session: Session, code: str) -> LegalEntity:
+    """Entity referenced from a business payload: unknown -> REF-UNKNOWN (422)."""
+    value = (code or "").strip().upper()
+    entity = _find_legal_entity(session, value)
+    if entity is None:
+        raise BusinessRuleViolation(
+            "REF-UNKNOWN", f"Entité {value} inconnue.", "legal_entity", status_code=422
+        )
+    return entity
+
+
+def get_accounting_currency(session: Session, entity_code: str) -> Currency:
+    return get_legal_entity(session, entity_code).accounting_currency
+
+
+def update_legal_entity(
+    session: Session,
+    code: str,
+    name: str | None = None,
+    country_code: str | None = None,
+    is_active: bool | None = None,
+    accounting_currency: object = _UNSET,
+) -> LegalEntity:
+    entity = read_legal_entity(session, code)
+    # Validate everything before mutating anything.
+    if accounting_currency is not _UNSET:
+        raise _invalid("La devise comptable d'une entité n'est pas modifiable.", "accounting_currency")
+    new_name = _normalize_entity_name(name) if name is not None else None
+    new_country = _normalize_country(country_code) if country_code is not None else None
+    if new_name is not None:
+        entity.name = new_name
+    if new_country is not None:
+        entity.country_code = new_country
+    if is_active is not None:
+        entity.is_active = is_active
+    session.flush()
+    return entity
