@@ -168,7 +168,9 @@ Une combinaison n'est créée **qu'après** validation complète (RG-11 à RG-16
 
 **Attributs de ligne** (spec 01 §4, hors structure de compte) : `proj_id` (mission), `worker` (matricule), `quantity` (heures). Ils sont portés par les lignes, pas par les combinaisons.
 
-**`journal_name`** — nom de journal : legal_entity_id, code (ex. `GEN`), description, voucher_prefix, next_voucher_number.
+**`number_sequence`** — séquence de numérotation par entité (T-008) : legal_entity_id, code, name, prefix, padding, next_number, last_allocated, is_active ; attribution sous verrou, sans trou à transaction validée (RG-08).
+
+**`journal_name`** — nom de journal : legal_entity_id, code (ex. `GEN`), description, journal_type (`GENERAL`), voucher_sequence_id (séquence des numéros de pièce, **même entité** garantie par clé étrangère composite), is_active. Le `ledger` porte aussi `journal_sequence_id` (séquence des numéros de journal).
 
 **`journal_header`** / **`journal_line`** — journal en saisie (non validé)
 | Table | Colonnes clés |

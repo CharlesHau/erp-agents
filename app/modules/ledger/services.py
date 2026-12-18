@@ -16,8 +16,10 @@ from app.modules.ledger.models import (
     DimensionValue,
     DimensionValueLegalEntity,
     FinancialDimension,
+    JournalName,
     Ledger,
     MainAccount,
+    NumberSequence,
     ReportingNature,
 )
 
@@ -458,6 +460,353 @@ def create_ledger(
         entity, chart, calendar,
     )
     return ledger, True
+
+
+# --- Séquences de numérotation et noms de journaux (T-008, RG-08, RG-09) --
+
+_PREFIX_RE = re.compile(r"[A-Z0-9_-]{0,10}")
+JOURNAL_TYPES = ("GENERAL",)
+_UNSET = object()
+
+
+def _code(value: str | None, max_len: int, label: str, field: str = "code") -> str:
+    code = (value or "").strip().upper()
+    if not code:
+        raise _invalid(f"Le code {label} est obligatoire.", field)
+    if len(code) > max_len:
+        raise _invalid(f"Le code {label} dépasse {max_len} caractères.", field)
+    return code
+
+
+def _check_prefix_padding(prefix: str, padding: int) -> list[BusinessRuleViolation]:
+    violations = []
+    if not _PREFIX_RE.fullmatch(prefix):
+        violations.append(_invalid("Le préfixe doit respecter [A-Z0-9_-]{0,10}.", "prefix"))
+    if isinstance(padding, bool) or not isinstance(padding, int) or not 1 <= padding <= 12:
+        violations.append(_invalid("Le nombre de chiffres doit être compris entre 1 et 12.", "padding"))
+    return violations
+
+
+def _find_sequence(session: Session, entity: LegalEntity, code: str) -> NumberSequence | None:
+    return session.scalar(
+        select(NumberSequence).where(
+            NumberSequence.legal_entity_id == entity.id, NumberSequence.code == code
+        )
+    )
+
+
+def read_number_sequence(
+    session: Session, entity_code: str, code: str, lock: bool = False
+) -> NumberSequence:
+    entity = foundation.read_legal_entity(session, entity_code)
+    stmt = select(NumberSequence).where(
+        NumberSequence.legal_entity_id == entity.id,
+        NumberSequence.code == (code or "").strip().upper(),
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    seq = session.scalar(stmt)
+    if seq is None:
+        raise _not_found(f"Séquence {code} inconnue pour l'entité {entity.code}.", "seq")
+    return seq
+
+
+def list_number_sequences(session: Session, entity_code: str) -> list[NumberSequence]:
+    entity = foundation.read_legal_entity(session, entity_code)
+    return list(
+        session.scalars(
+            select(NumberSequence)
+            .where(NumberSequence.legal_entity_id == entity.id)
+            .order_by(NumberSequence.code)
+        )
+    )
+
+
+def create_number_sequence(
+    session: Session,
+    entity_code: str,
+    code: str,
+    name: str,
+    prefix: str = "",
+    padding: int = 6,
+    next_number: int = 1,
+    is_active: bool = True,
+) -> NumberSequence:
+    entity = foundation.read_legal_entity(session, entity_code)
+    violations = []
+    try:
+        code = _code(code, 20, "de séquence")
+    except BusinessRuleViolation as exc:
+        violations.append(exc)
+    name = (name or "").strip()
+    if not name:
+        violations.append(_invalid("Le libellé est obligatoire.", "name"))
+    prefix = (prefix or "").strip().upper()
+    violations += _check_prefix_padding(prefix, padding)
+    if isinstance(next_number, bool) or not isinstance(next_number, int) or next_number < 1:
+        violations.append(_invalid("Le prochain numéro doit être supérieur ou égal à 1.", "next_number"))
+    _raise(violations)
+    if _find_sequence(session, entity, code) is not None:
+        raise _duplicate(f"La séquence {code} existe déjà pour l'entité {entity.code}.")
+    seq = NumberSequence(
+        legal_entity_id=entity.id, code=code, name=name, prefix=prefix, padding=padding,
+        next_number=next_number, is_active=is_active,
+    )
+    try:
+        with session.begin_nested():
+            session.add(seq)
+            session.flush()
+    except IntegrityError:
+        raise _duplicate(f"La séquence {code} existe déjà pour l'entité {entity.code}.")
+    seq.legal_entity = entity
+    return seq
+
+
+def update_number_sequence(
+    session: Session,
+    entity_code: str,
+    code: str,
+    name: str | None = None,
+    is_active: bool | None = None,
+    next_number: int | None = None,
+    prefix: str | None = None,
+    padding: int | None = None,
+    other_fields: Iterable[str] = (),
+) -> NumberSequence:
+    seq = read_number_sequence(session, entity_code, code, lock=True)
+    violations = [
+        _invalid(f"Le champ {f} n'est pas modifiable.", f) for f in other_fields
+    ]
+    if name is not None:
+        if not name.strip():
+            violations.append(_invalid("Le libellé est obligatoire.", "name"))
+        else:
+            seq.name = name.strip()
+    if next_number is not None:
+        if isinstance(next_number, bool) or not isinstance(next_number, int) or next_number < 1:
+            violations.append(
+                _invalid("Le prochain numéro doit être supérieur ou égal à 1.", "next_number")
+            )
+        elif next_number < seq.next_number:
+            violations.append(
+                _invalid(
+                    f"Le prochain numéro ne peut pas reculer ({seq.next_number} -> {next_number}).",
+                    "next_number",
+                )
+            )
+        else:
+            seq.next_number = next_number
+    if prefix is not None or padding is not None:
+        new_prefix = seq.prefix if prefix is None else prefix.strip().upper()
+        new_padding = seq.padding if padding is None else padding
+        violations += _check_prefix_padding(new_prefix, new_padding)
+        if (new_prefix, new_padding) != (seq.prefix, seq.padding):
+            if seq.last_allocated is not None:
+                violations.append(
+                    _invalid(
+                        "Le préfixe et le nombre de chiffres ne sont plus modifiables "
+                        "après la première attribution.",
+                        "prefix" if prefix is not None else "padding",
+                    )
+                )
+            elif not any(v.field in ("prefix", "padding") for v in violations):
+                seq.prefix, seq.padding = new_prefix, new_padding
+    if is_active is not None:
+        seq.is_active = is_active
+    _raise(violations)
+    session.flush()
+    return seq
+
+
+def _format_number(seq: NumberSequence, number: int) -> str:
+    digits = str(number)
+    if len(digits) > seq.padding:
+        raise _invalid(
+            f"Séquence {seq.code} épuisée : le numéro {number} dépasse {seq.padding} chiffres.",
+            "next_number",
+        )
+    return seq.prefix + digits.zfill(seq.padding)
+
+
+def preview_next_number(session: Session, sequence_id) -> str:
+    """Prochain numéro, sans le consommer ni verrouiller."""
+    seq = session.get(NumberSequence, sequence_id)
+    if seq is None:
+        raise _unknown("Séquence inconnue.", "sequence")
+    return _format_number(seq, seq.next_number)
+
+
+def allocate_number(session: Session, sequence_id) -> str:
+    """RG-08 : attribue le prochain numéro sous verrou de ligne. Le numéro n'est consommé
+    que si la transaction de l'appelant est validée (aucun commit ici)."""
+    seq = session.scalar(
+        select(NumberSequence)
+        .where(NumberSequence.id == sequence_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if seq is None:
+        raise _unknown("Séquence inconnue.", "sequence")
+    if not seq.is_active:
+        raise _invalid(f"La séquence {seq.code} est inactive.", "sequence")
+    number = seq.next_number
+    result = _format_number(seq, number)
+    seq.next_number = number + 1
+    seq.last_allocated = number
+    session.flush()
+    return result
+
+
+def _sequence_for_entity(
+    session: Session, entity: LegalEntity, code: str | None, field: str
+) -> NumberSequence:
+    code = (code or "").strip().upper()
+    if not code:
+        raise _invalid("La séquence est obligatoire.", field)
+    seq = _find_sequence(session, entity, code)
+    if seq is not None:
+        return seq
+    other = session.scalar(select(NumberSequence.id).where(NumberSequence.code == code).limit(1))
+    if other is not None:
+        raise _invalid(
+            f"La séquence {code} n'appartient pas à l'entité {entity.code} (RG-09).", field
+        )
+    raise _unknown(f"Séquence {code} inconnue.", field)
+
+
+def read_journal_name(session: Session, entity_code: str, code: str) -> JournalName:
+    entity = foundation.read_legal_entity(session, entity_code)
+    journal = session.scalar(
+        select(JournalName).where(
+            JournalName.legal_entity_id == entity.id,
+            JournalName.code == (code or "").strip().upper(),
+        )
+    )
+    if journal is None:
+        raise _not_found(f"Journal {code} inconnu pour l'entité {entity.code}.", "journal")
+    return journal
+
+
+def list_journal_names(
+    session: Session, entity_code: str, is_active: bool | None = None
+) -> list[JournalName]:
+    entity = foundation.read_legal_entity(session, entity_code)
+    stmt = select(JournalName).where(JournalName.legal_entity_id == entity.id)
+    if is_active is not None:
+        stmt = stmt.where(JournalName.is_active == is_active)
+    return list(session.scalars(stmt.order_by(JournalName.code)))
+
+
+def create_journal_name(
+    session: Session,
+    entity_code: str,
+    code: str,
+    description: str,
+    journal_type: str,
+    voucher_sequence: str,
+) -> JournalName:
+    entity = foundation.read_legal_entity(session, entity_code)
+    violations = []
+    try:
+        code = _code(code, 10, "de journal")
+    except BusinessRuleViolation as exc:
+        violations.append(exc)
+    description = (description or "").strip()
+    if not description:
+        violations.append(_invalid("La description est obligatoire.", "description"))
+    journal_type = (journal_type or "").strip().upper()
+    if journal_type not in JOURNAL_TYPES:
+        violations.append(_invalid(f"Type de journal {journal_type} inconnu.", "journal_type"))
+    seq = None
+    try:
+        seq = _sequence_for_entity(session, entity, voucher_sequence, "voucher_sequence")
+    except BusinessRuleViolation as exc:
+        violations.append(exc)
+    _raise(violations)
+    existing = session.scalar(
+        select(JournalName.id).where(
+            JournalName.legal_entity_id == entity.id, JournalName.code == code
+        )
+    )
+    if existing is not None:
+        raise _duplicate(f"Le journal {code} existe déjà pour l'entité {entity.code}.")
+    journal = JournalName(
+        legal_entity_id=entity.id, code=code, description=description,
+        journal_type=journal_type, voucher_sequence_id=seq.id,
+    )
+    try:
+        with session.begin_nested():
+            session.add(journal)
+            session.flush()
+    except IntegrityError:
+        raise _duplicate(f"Le journal {code} existe déjà pour l'entité {entity.code}.")
+    journal.legal_entity, journal.voucher_sequence = entity, seq
+    return journal
+
+
+def update_journal_name(
+    session: Session,
+    entity_code: str,
+    code: str,
+    description: str | None = None,
+    is_active: bool | None = None,
+    voucher_sequence: str | None = None,
+    other_fields: Iterable[str] = (),
+) -> JournalName:
+    journal = read_journal_name(session, entity_code, code)
+    violations = [_invalid(f"Le champ {f} n'est pas modifiable.", f) for f in other_fields]
+    if description is not None:
+        if not description.strip():
+            violations.append(_invalid("La description est obligatoire.", "description"))
+        else:
+            journal.description = description.strip()
+    seq = None
+    if voucher_sequence is not None:
+        try:
+            seq = _sequence_for_entity(
+                session, journal.legal_entity, voucher_sequence, "voucher_sequence"
+            )
+        except BusinessRuleViolation as exc:
+            violations.append(exc)
+    _raise(violations)
+    if seq is not None:
+        journal.voucher_sequence = seq
+        journal.voucher_sequence_id = seq.id
+    if is_active is not None:
+        journal.is_active = is_active
+    try:
+        with session.begin_nested():
+            session.flush()
+    except IntegrityError:
+        raise _invalid("La séquence doit appartenir à la même entité (RG-09).", "voucher_sequence")
+    return journal
+
+
+def set_ledger_journal_sequence(
+    session: Session, entity_code: str, journal_sequence: str | None, other_fields: Iterable[str] = ()
+) -> Ledger:
+    """Seul champ modifiable du ledger : la séquence des numéros de journal (null = retirer)."""
+    ledger = read_ledger(session, entity_code)
+    violations = [
+        _invalid(f"Le champ {f} du ledger est immuable.", f) for f in other_fields
+    ]
+    seq = None
+    if journal_sequence is not None:
+        try:
+            seq = _sequence_for_entity(
+                session, ledger.legal_entity, journal_sequence, "journal_sequence"
+            )
+        except BusinessRuleViolation as exc:
+            violations.append(exc)
+    _raise(violations)
+    ledger.journal_sequence = seq
+    ledger.journal_sequence_id = seq.id if seq is not None else None
+    try:
+        with session.begin_nested():
+            session.flush()
+    except IntegrityError:
+        raise _invalid("La séquence doit appartenir à la même entité (RG-09).", "journal_sequence")
+    return ledger
 
 
 # --- Chargement du référentiel (spec 01) ----------------------------------

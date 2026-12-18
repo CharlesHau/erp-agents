@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.core.errors import BusinessRuleViolation
 from app.modules.ledger import dimensions as combos
 from app.modules.ledger import services
 from app.modules.ledger.schemas import (
@@ -17,8 +18,15 @@ from app.modules.ledger.schemas import (
     DimensionValuePatch,
     FinancialDimensionOut,
     LegalEntitiesPut,
+    JournalNameCreate,
+    JournalNameOut,
+    JournalNamePatch,
     LedgerOut,
+    LedgerPatch,
     LedgerPut,
+    NumberSequenceCreate,
+    NumberSequenceOut,
+    NumberSequencePatch,
     MainAccountCreate,
     MainAccountOut,
     MainAccountPatch,
@@ -73,6 +81,9 @@ def _ledger_out(ledger) -> LedgerOut:
         legal_entity=ledger.legal_entity.code,
         chart_of_accounts=ledger.chart_of_accounts.code,
         fiscal_calendar=ledger.fiscal_calendar.code,
+        journal_sequence=(
+            ledger.journal_sequence.code if ledger.journal_sequence is not None else None
+        ),
     )
 
 
@@ -436,3 +447,135 @@ def resolve_combination(
 def get_combination(code: str, display_value: str, session: Session = Depends(get_session)):
     services.read_chart_of_accounts(session, code)  # 404 si le plan est inconnu
     return _combination_out(combos.read_combination(session, code, display_value))
+
+
+@router.patch("/legal-entities/{code}/ledger", response_model=LedgerOut, tags=["ledger"])
+def patch_ledger(code: str, body: LedgerPatch, session: Session = Depends(get_session)):
+    return _ledger_out(
+        services.set_ledger_journal_sequence(
+            session, code, body.journal_sequence, other_fields=(body.model_extra or {}).keys()
+        )
+    )
+
+
+# --- Séquences de numérotation et noms de journaux (T-008) ----------------
+
+def _preview(session: Session, seq) -> str | None:
+    try:
+        return services.preview_next_number(session, seq.id)
+    except BusinessRuleViolation:
+        return None  # séquence épuisée
+
+
+def _sequence_out(session: Session, s) -> NumberSequenceOut:
+    return NumberSequenceOut(
+        code=s.code, name=s.name, prefix=s.prefix, padding=s.padding,
+        next_number=s.next_number, last_allocated=s.last_allocated, is_active=s.is_active,
+        preview=_preview(session, s),
+    )
+
+
+def _journal_out(j) -> JournalNameOut:
+    return JournalNameOut(
+        code=j.code, description=j.description, journal_type=j.journal_type,
+        voucher_sequence=j.voucher_sequence.code, is_active=j.is_active,
+    )
+
+
+@router.post(
+    "/legal-entities/{code}/number-sequences",
+    response_model=NumberSequenceOut,
+    status_code=201,
+    tags=["number-sequences"],
+)
+def create_sequence(
+    code: str, body: NumberSequenceCreate, session: Session = Depends(get_session)
+):
+    return _sequence_out(
+        session, services.create_number_sequence(session, code, **body.model_dump())
+    )
+
+
+@router.get(
+    "/legal-entities/{code}/number-sequences",
+    response_model=list[NumberSequenceOut],
+    tags=["number-sequences"],
+)
+def list_sequences(code: str, session: Session = Depends(get_session)):
+    return [_sequence_out(session, s) for s in services.list_number_sequences(session, code)]
+
+
+@router.get(
+    "/legal-entities/{code}/number-sequences/{seq}",
+    response_model=NumberSequenceOut,
+    tags=["number-sequences"],
+)
+def read_sequence(code: str, seq: str, session: Session = Depends(get_session)):
+    return _sequence_out(session, services.read_number_sequence(session, code, seq))
+
+
+@router.patch(
+    "/legal-entities/{code}/number-sequences/{seq}",
+    response_model=NumberSequenceOut,
+    tags=["number-sequences"],
+)
+def patch_sequence(
+    code: str, seq: str, body: NumberSequencePatch, session: Session = Depends(get_session)
+):
+    return _sequence_out(
+        session,
+        services.update_number_sequence(
+            session, code, seq,
+            name=body.name, is_active=body.is_active, next_number=body.next_number,
+            prefix=body.prefix, padding=body.padding,
+            other_fields=(body.model_extra or {}).keys(),
+        ),
+    )
+
+
+@router.post(
+    "/legal-entities/{code}/journal-names",
+    response_model=JournalNameOut,
+    status_code=201,
+    tags=["journal-names"],
+)
+def create_journal(code: str, body: JournalNameCreate, session: Session = Depends(get_session)):
+    return _journal_out(services.create_journal_name(session, code, **body.model_dump()))
+
+
+@router.get(
+    "/legal-entities/{code}/journal-names",
+    response_model=list[JournalNameOut],
+    tags=["journal-names"],
+)
+def list_journals(
+    code: str, is_active: bool | None = None, session: Session = Depends(get_session)
+):
+    return [_journal_out(j) for j in services.list_journal_names(session, code, is_active)]
+
+
+@router.get(
+    "/legal-entities/{code}/journal-names/{journal}",
+    response_model=JournalNameOut,
+    tags=["journal-names"],
+)
+def read_journal(code: str, journal: str, session: Session = Depends(get_session)):
+    return _journal_out(services.read_journal_name(session, code, journal))
+
+
+@router.patch(
+    "/legal-entities/{code}/journal-names/{journal}",
+    response_model=JournalNameOut,
+    tags=["journal-names"],
+)
+def patch_journal(
+    code: str, journal: str, body: JournalNamePatch, session: Session = Depends(get_session)
+):
+    return _journal_out(
+        services.update_journal_name(
+            session, code, journal,
+            description=body.description, is_active=body.is_active,
+            voucher_sequence=body.voucher_sequence,
+            other_fields=(body.model_extra or {}).keys(),
+        )
+    )

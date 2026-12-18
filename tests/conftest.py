@@ -116,3 +116,22 @@ def ledgers_ready(client, loaded_dimensions):
         )
         assert r.status_code in (200, 201), r.text
     return loaded_dimensions
+
+
+@pytest.fixture
+def fr01_gen_journal(client, ledgers_ready):
+    """`ledgers_ready` + FR01 : séquence de pièces VCH-GEN (préfixe GEN-), séquence de journaux
+    JRN (préfixe J-) affectée au ledger, journal GEN. Réutilisable par T-009."""
+    r = client.post("/legal-entities/FR01/number-sequences",
+                    json={"code": "VCH-GEN", "name": "Pièces GEN", "prefix": "GEN-"})
+    assert r.status_code == 201, r.text
+    r = client.post("/legal-entities/FR01/number-sequences",
+                    json={"code": "JRN", "name": "Numéros de journal", "prefix": "J-"})
+    assert r.status_code == 201, r.text
+    r = client.patch("/legal-entities/FR01/ledger", json={"journal_sequence": "JRN"})
+    assert r.status_code == 200, r.text
+    r = client.post("/legal-entities/FR01/journal-names",
+                    json={"code": "GEN", "description": "Journal général",
+                          "journal_type": "GENERAL", "voucher_sequence": "VCH-GEN"})
+    assert r.status_code == 201, r.text
+    return r.json()

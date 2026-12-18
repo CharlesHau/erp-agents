@@ -94,6 +94,73 @@ class LedgerOut(BaseModel):
     legal_entity: str
     chart_of_accounts: str
     fiscal_calendar: str
+    journal_sequence: str | None = None
+
+
+class LedgerPatch(BaseModel):
+    """Seul journal_sequence (code, ou null pour retirer) est modifiable ; tout autre champ
+    envoyé (dans `model_extra`) est refusé en REF-INVALID."""
+
+    model_config = ConfigDict(extra="allow")
+
+    journal_sequence: str | None = None
+
+
+class NumberSequenceCreate(BaseModel):
+    code: str
+    name: str
+    prefix: str = ""
+    padding: int = 6
+    next_number: int = 1
+    is_active: bool = True
+
+
+class NumberSequencePatch(BaseModel):
+    """name, is_active, next_number, prefix, padding ; tout autre champ est refusé."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: str | None = None
+    is_active: bool | None = None
+    next_number: int | None = None
+    prefix: str | None = None
+    padding: int | None = None
+
+
+class NumberSequenceOut(BaseModel):
+    code: str
+    name: str
+    prefix: str
+    padding: int
+    next_number: int
+    last_allocated: int | None
+    is_active: bool
+    preview: str | None  # None si la séquence est épuisée
+
+
+class JournalNameCreate(BaseModel):
+    code: str
+    description: str
+    journal_type: str = "GENERAL"
+    voucher_sequence: str
+
+
+class JournalNamePatch(BaseModel):
+    """description, is_active, voucher_sequence ; tout autre champ est refusé."""
+
+    model_config = ConfigDict(extra="allow")
+
+    description: str | None = None
+    is_active: bool | None = None
+    voucher_sequence: str | None = None
+
+
+class JournalNameOut(BaseModel):
+    code: str
+    description: str
+    journal_type: str
+    voucher_sequence: str
+    is_active: bool
 
 
 class FinancialDimensionOut(BaseModel):
