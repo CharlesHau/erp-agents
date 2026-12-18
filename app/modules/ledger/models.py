@@ -2,9 +2,11 @@ import uuid
 
 from sqlalchemy import (
     CHAR,
+    BigInteger,
     Boolean,
     CheckConstraint,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     SmallInteger,
     String,
@@ -135,9 +137,53 @@ class MainAccount(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     reporting_nature: Mapped[ReportingNature | None] = relationship()
 
 
+class NumberSequence(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Sequence de numerotation par entite (RG-08)."""
+
+    __tablename__ = "number_sequence"
+    __table_args__ = (
+        UniqueConstraint("legal_entity_id", "code", name="uq_number_sequence_entity_code"),
+        # Cible des FK composites : garantit en base la meme entite (RG-09).
+        UniqueConstraint("id", "legal_entity_id", name="uq_number_sequence_id_entity"),
+        CheckConstraint("next_number >= 1", name="next_number_positive"),
+        CheckConstraint("padding BETWEEN 1 AND 12", name="padding_range"),
+        CheckConstraint(
+            "last_allocated IS NULL OR last_allocated < next_number",
+            name="last_allocated_before_next",
+        ),
+    )
+
+    legal_entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("legal_entity.id"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    prefix: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="", server_default=text("''")
+    )
+    padding: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=6, server_default=text("6")
+    )
+    next_number: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=1, server_default=text("1")
+    )
+    last_allocated: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    is_active: Mapped[bool] = _bool(True)
+
+    legal_entity: Mapped[LegalEntity] = relationship()
+
+
 class Ledger(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "ledger"
-    __table_args__ = (UniqueConstraint("legal_entity_id", name="uq_ledger_legal_entity_id"),)
+    __table_args__ = (
+        UniqueConstraint("legal_entity_id", name="uq_ledger_legal_entity_id"),
+        # MATCH SIMPLE : non verifiee tant que journal_sequence_id est NULL.
+        ForeignKeyConstraint(
+            ["journal_sequence_id", "legal_entity_id"],
+            ["number_sequence.id", "number_sequence.legal_entity_id"],
+            name="fk_ledger_journal_sequence_entity",
+        ),
+    )
 
     legal_entity_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("legal_entity.id"), nullable=False
@@ -154,10 +200,50 @@ class Ledger(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         index=True,
     )
+    journal_sequence_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True, index=True
+    )
 
     legal_entity: Mapped[LegalEntity] = relationship()
     chart_of_accounts: Mapped[ChartOfAccounts] = relationship()
     fiscal_calendar: Mapped[FiscalCalendar] = relationship()
+    # primaryjoin sur l'id seul : evite de copier legal_entity_id (deja gere par legal_entity).
+    journal_sequence: Mapped[NumberSequence | None] = relationship(
+        primaryjoin="Ledger.journal_sequence_id == NumberSequence.id",
+        foreign_keys=[journal_sequence_id],
+    )
+
+
+class JournalName(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "journal_name"
+    __table_args__ = (
+        UniqueConstraint("legal_entity_id", "code", name="uq_journal_name_entity_code"),
+        CheckConstraint("journal_type IN ('GENERAL')", name="journal_type_values"),
+        ForeignKeyConstraint(
+            ["voucher_sequence_id", "legal_entity_id"],
+            ["number_sequence.id", "number_sequence.legal_entity_id"],
+            name="fk_journal_name_voucher_sequence_entity",
+        ),
+    )
+
+    legal_entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("legal_entity.id"), nullable=False, index=True
+    )
+    code: Mapped[str] = mapped_column(String(10), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    journal_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="GENERAL", server_default=text("'GENERAL'")
+    )
+    voucher_sequence_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    is_active: Mapped[bool] = _bool(True)
+
+    legal_entity: Mapped[LegalEntity] = relationship()
+    voucher_sequence: Mapped[NumberSequence] = relationship(
+        primaryjoin="JournalName.voucher_sequence_id == NumberSequence.id",
+        foreign_keys=[voucher_sequence_id],
+    )
 
 
 class FinancialDimension(UUIDPrimaryKeyMixin, TimestampMixin, Base):

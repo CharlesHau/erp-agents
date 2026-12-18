@@ -1,6 +1,6 @@
 # Module Grand livre (`ledger`)
 
-État au 18/12/2026, à l'issue de T-013 (en revue : structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
+État au 19/12/2026 : T-008 terminée (journaux et numérotation, voir « Journaux et numérotation ») ; T-013 en revue (structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
 
 Périmètre général des règles de gestion : `docs/specs/00-cadrage.md` (§5). Contenu du référentiel (plan de comptes, natures, indicateurs de contrôle) : `docs/specs/01-plan-de-comptes-et-dimensions.md`. Conventions d'erreurs : ADR-001. Rattachement de l'entité au plan de comptes et au calendrier : ADR-003. Statut des périodes : `docs/modules/foundation.md`.
 
@@ -67,6 +67,7 @@ Une violation renvoie `REF-INVALID` (422), sauf mention contraire. Toutes les vi
 Le ledger relie **une entité** à **un plan de comptes** et à **un calendrier fiscal** (ADR-003). Il est créé explicitement, une fois par entité.
 
 - Plan et calendrier sont **immuables** une fois le ledger créé : les changer fausserait les écritures passées.
+- Seul champ modifiable : `journal_sequence` (séquence des numéros de journal, voir « Journaux et numérotation »), par `PATCH`.
 - Créer le ledger crée les lignes de statut `ON_HOLD` de toutes les périodes du calendrier choisi, dans la même opération. Une entité sans ledger n'a aucune ligne de statut.
 - Une entité sans ledger ne peut rien comptabiliser : `RG-03` (« aucun paramétrage comptable »), voir `docs/modules/foundation.md`.
 
@@ -287,6 +288,65 @@ Effet : sur FR01, l'agence est `SIEGE` (provenance `DEFAULT`) si l'utilisateur n
 
 La lecture est disponible par `GET .../dimension-rules` (liste des règles du compte) et `GET .../dimension-rules/{dimension}` (une règle). Les deux renvoient `default_value` et `is_editable`.
 
+## Journaux et numérotation
+
+Fiche : `docs/tasks/T-008.md`. Garde-fous de numérotation : RG-08 (numéros uniques, sans trou) et RG-09 (même entité), définis dans `docs/specs/00-cadrage.md` §5.1.
+
+Ce lot paramètre les **séquences** qui attribueront les numéros, et les **noms de journaux** (`GEN`, `OD`…). Aucun numéro de pièce n'est attribué à ce stade : l'attribution effective se fait à la validation (T-009 pour les journaux, **T-010 pour les pièces**).
+
+### Séquences de numérotation
+
+Une séquence appartient à **une entité** et s'identifie par un **code** (1 à 20 caractères, unique pour l'entité).
+
+| Champ | Règle |
+|---|---|
+| `prefix` | Facultatif, `[A-Z0-9_-]` jusqu'à 10 caractères (ex. `GEN-`). |
+| `padding` | Nombre de chiffres, de 1 à 12, défaut 6. |
+| `next_number` | Prochain numéro, au moins 1, défaut 1. |
+| `last_allocated` | Dernier numéro attribué, vide tant qu'aucun numéro n'a été attribué. |
+| `is_active` | Défaut vrai. Une séquence inactive n'attribue plus rien. |
+
+- **Format** : `prefix` suivi de `next_number` complété de zéros à gauche sur `padding` chiffres. Exemple : séquence `VCH-GEN` avec préfixe `GEN-` et 6 chiffres, donne `GEN-000001`, puis `GEN-000002`.
+- **Attribution** : le service interne `allocate_number` verrouille la ligne de la séquence (`SELECT ... FOR UPDATE`), renvoie le numéro, puis avance `next_number`. Il ne valide rien : le numéro n'est **consommé que si la transaction de l'appelant est validée** (RG-08). Une attribution annulée (savepoint ou transaction annulée) laisse la séquence inchangée, donc sans trou. Deux attributions concurrentes sont sérialisées par le verrou : elles obtiennent deux numéros consécutifs et distincts.
+- **Aperçu** : `preview` (dans la lecture de la séquence) donne le prochain numéro sans le consommer. Il vaut `null` si la séquence est épuisée.
+- **Épuisement** : un numéro qui dépasse `padding` chiffres n'est jamais produit. Avec `padding` 2 et `next_number` 99, on obtient `99`, puis `REF-INVALID` « séquence épuisée » (le compteur reste à 99, rien n'est attribué).
+- **Ce qui est modifiable** :
+
+| Champ | Quand |
+|---|---|
+| `name`, `is_active` | À tout moment. |
+| `next_number` | Seulement à la hausse (un recul est refusé en `REF-INVALID`, RG-08). |
+| `prefix`, `padding` | Seulement tant qu'aucun numéro n'a été attribué (`last_allocated` vide). |
+| `code` | Jamais. |
+
+### Noms de journaux
+
+Un nom de journal appartient à une entité et s'identifie par un **code** (1 à 10 caractères, unique pour l'entité). Il porte une `description`, un `journal_type`, une `voucher_sequence` (séquence des pièces) et `is_active` (défaut vrai).
+
+- **Type** : seul `GENERAL` (journal général) est accepté. Les autres types (auxiliaires, workflow d'OD) viendront avec leurs lots ; tout autre type est refusé en `REF-INVALID`.
+- **Séquence de pièces** : la `voucher_sequence` doit appartenir à **la même entité** ; sinon `REF-INVALID` (RG-09). Une séquence inconnue donne `REF-UNKNOWN`.
+- **Modifiable** : `description`, `is_active`, `voucher_sequence`. Le code ne se modifie pas.
+
+### Séquence de journal du ledger
+
+Le ledger porte une `journal_sequence` facultative : la séquence des **numéros de journal** de l'entité, utilisée par T-009. Elle se fixe ou se retire (`null`) par `PATCH`. Elle doit appartenir à la même entité (RG-09).
+
+### Garantie « même entité » en base
+
+Deux clés étrangères **composites** imposent la cohérence au niveau de la base, en plus des contrôles du service :
+
+- `journal_name` vers `number_sequence` sur le couple (séquence, entité) ;
+- `ledger` vers `number_sequence` sur le couple (séquence de journal, entité).
+
+Pour supporter ces clés, `number_sequence` porte une contrainte d'unicité sur `(id, legal_entity_id)`. Limite : la vérification du ledger ne porte que si `journal_sequence_id` est renseigné (comportement des clés composites lorsqu'une colonne est vide).
+
+### Contrôles et codes d'erreur
+
+- `REF-INVALID` : code vide ou trop long ; préfixe hors `[A-Z0-9_-]{0,10}` ; `padding` hors 1 à 12 ; changement de `prefix` ou `padding` après une attribution ; recul de `next_number` ; séquence inactive à l'attribution ; type de journal inconnu ; séquence d'une autre entité (RG-09) ; champ non modifiable.
+- `REF-DUPLICATE` (409) : code de séquence ou de journal déjà existant pour l'entité.
+- `REF-UNKNOWN` (422) : séquence citée dans le corps inconnue pour l'entité.
+- `REF-NOT-FOUND` (404) : entité, séquence ou journal absent de l'URL.
+
 ## Règles appliquées
 
 - **RG-16** : une nature en-tête n'est jamais imputable.
@@ -327,6 +387,15 @@ Les comptes et plans sont identifiés par leur code métier ; les natures par le
 | GET | `/charts-of-accounts/{code}/dimension-rules?dimension=&rule=` | Règles du plan filtrées (ex. `dimension=NatureFlux&rule=REQUIRED`) | 200 |
 | POST | `/legal-entities/{code}/dimension-combinations` | Corps `{"account": "706100", "dimensions": {"Agence": "PAR", ...}}` : valide la combinaison pour l'entité et l'enregistre. `?dry_run=true` valide sans enregistrer. Réponse : `display_value`, `account`, `dimensions` (dimension, valeur, provenance). Erreurs : 422 avec toutes les violations. Entité de l'URL absente : `REF-NOT-FOUND` (404) | 201 si créée, 200 si existante ou `dry_run` |
 | GET | `/charts-of-accounts/{code}/dimension-combinations/{display_value}` | Lit une combinaison enregistrée du plan (valeurs par dimension, sans provenance). Absente : `REF-NOT-FOUND` (404) | 200 |
+| POST | `/legal-entities/{code}/number-sequences` | Crée une séquence (`code`, `name`, `prefix`, `padding`, `next_number`, `is_active`). Détail : « Journaux et numérotation » | 201 |
+| GET | `/legal-entities/{code}/number-sequences` | Liste les séquences de l'entité, triées par code | 200 |
+| GET | `/legal-entities/{code}/number-sequences/{seq}` | Lit une séquence, avec `preview` (prochain numéro, sans le consommer ; `null` si épuisée) | 200 |
+| PATCH | `/legal-entities/{code}/number-sequences/{seq}` | Modifie `name`, `is_active`, `next_number` (hausse seulement), `prefix` et `padding` (tant qu'aucun numéro n'est attribué) ; tout autre champ refusé (`REF-INVALID`) | 200 |
+| POST | `/legal-entities/{code}/journal-names` | Crée un nom de journal (`code`, `description`, `journal_type`, `voucher_sequence`) | 201 |
+| GET | `/legal-entities/{code}/journal-names` | Liste les journaux de l'entité ; filtre optionnel `is_active` | 200 |
+| GET | `/legal-entities/{code}/journal-names/{journal}` | Lit un journal | 200 |
+| PATCH | `/legal-entities/{code}/journal-names/{journal}` | Modifie `description`, `is_active`, `voucher_sequence` ; tout autre champ refusé (`REF-INVALID`) | 200 |
+| PATCH | `/legal-entities/{code}/ledger` | Fixe `journal_sequence` (code de séquence, ou `null` pour retirer). Seul champ modifiable du ledger ; `chart_of_accounts` et `fiscal_calendar` refusés (`REF-INVALID`) | 200 |
 
 Notes :
 
@@ -346,6 +415,7 @@ Notes :
 
 ## Historique
 
+- T-008 (19/12/2026) : séquences de numérotation par entité (`number_sequence`), noms de journaux (`journal_name`, type `GENERAL`), séquence de journal du ledger, clés composites « même entité » (RG-09), attribution sous verrou sans trou (RG-08), migration 0009, 9 routes. Terminée.
 - T-013 (18/12/2026) : valeur par défaut et caractère modifiable par règle d'axe (`default_value_id`, `is_editable`, migration 0008), route PATCH des règles, ordre de détermination revu, nature de reporting modifiable dans son regroupement, blocage de désactivation d'un défaut. Structurante : en revue, en attente de validation (ADR-004 à valider).
 - T-007 (18/12/2026) : combinaisons de dimensions (`dimension_combination`, migration 0007), résolution avec règles d'axes, dérivations, valeur par défaut, entités autorisées et erreurs groupées ; routes des combinaisons ; triggers d'immuabilité. Structurante : en revue, en attente de validation.
 - T-006 (18/12/2026) : dimensions financières, valeurs, entités autorisées, règles d'axes (1 008), chargement `load_financial_dimensions`, routes dimensions. Structurante : en revue, en attente de validation.

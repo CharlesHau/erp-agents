@@ -35,7 +35,7 @@ def test_c06_create_ledger_201_then_200_identical(
     r = _put(client, "FR01")
     assert r.status_code == 201, r.text
     assert r.json() == {"legal_entity": "FR01", "chart_of_accounts": "PCG-CABINET",
-                        "fiscal_calendar": "JUL-JUN"}
+                        "fiscal_calendar": "JUL-JUN", "journal_sequence": None}
     r2 = _put(client, "FR01")
     assert r2.status_code == 200 and r2.json() == r.json()
     assert client.get("/legal-entities/FR01/ledger").json() == r.json()

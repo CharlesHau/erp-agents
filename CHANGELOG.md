@@ -36,6 +36,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Valeur saisie automatiquement par défaut, paramétrable par compte et par dimension, imposée ou modifiable.
 - La nature de reporting est toujours remplie automatiquement dès la saisie du compte ; elle peut être rendue modifiable compte par compte, dans la limite des natures du même regroupement.
 - Un défaut non autorisé pour une entité est ignoré pour celle-ci : l'utilisateur saisit alors une valeur de son entité.
+- Séquences de numérotation par entité : préfixe, nombre de chiffres, prochain numéro ; numéros attribués sans trou, seulement quand l'opération est validée.
+- Noms de journaux par entité (journal général), rattachés à une séquence de pièces.
+- Séquence des numéros de journal paramétrable dans les paramètres comptables de l'entité.
 
 ### Modifié
 
