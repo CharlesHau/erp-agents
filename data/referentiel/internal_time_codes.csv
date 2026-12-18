@@ -1,0 +1,12 @@
+code,name,account,type_mission
+INT-ABS-CP,Congés payés,860300,
+INT-ABS-RTT,RTT,860300,
+INT-ABS-FER,Jours fériés,860300,
+INT-ABS-AUT,"Autres absences (maladie, événements familiaux)",860300,
+INT-FORM,Formation,860200,<LS>_GEN
+INT-SEMI,Séminaires et événements du cabinet,860200,ST_STR
+INT-ECOLE,Temps en école (alternants),860200,<LS>_GEN
+INT-ADM,"Administratif interne (réunions, outils)",860200,<LS>_GEN
+INT-COM,"Développement commercial (propositions, rendez-vous)",860200,<LS>_GEN
+INT-INTER,Intercontrat (sans mission),860200,<LS>_GEN
+INT-SUP,Fonctions support (personnel administratif),860200,ST_STR

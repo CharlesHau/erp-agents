@@ -1,0 +1,9 @@
+party_type,code,name,control_account,payment_terms,vat_treatment
+CUSTOMER,CLI-FR,Clients France,411100,"30 jours, ou prélèvement à 10 jours pour les forfaits TPE",TVA France
+CUSTOMER,CLI-ETR,Clients étrangers,411200,45 jours,Autoliquidation (UE) ou exonération (hors UE)
+CUSTOMER,CLI-GRP,Clients intragroupe,411900,30 jours,Selon pays
+VENDOR,FRS-FR,Fournisseurs France,401100,30 à 45 jours,TVA déductible 20 %
+VENDOR,FRS-ETR,Fournisseurs étrangers (SaaS…),401200,30 jours,Autoliquidation (445200 / 445662)
+VENDOR,FRS-IMMO,Fournisseurs d'immobilisations,404000,45 jours,TVA déductible sur immobilisations (445620)
+VENDOR,FRS-GRP,Fournisseurs intragroupe,401900,30 jours,Selon pays
+VENDOR,FRS-SAL,Salariés (notes de frais),421200,Remboursement hebdomadaire par virement,TVA déductible sur justificatif

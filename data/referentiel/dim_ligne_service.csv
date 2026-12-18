@@ -1,0 +1,8 @@
+value,name,usage
+CO,Comptabilité,Honoraires et coûts du métier
+SO,Social,Idem
+JU,Juridique,Idem
+AU,Audit,Idem
+CS,Conseil,Idem
+ST,Structure,Frais de structure non rattachables à un métier
+AT,Autre,"Produits et charges sans métier (refacturations intragroupe, produits divers)"

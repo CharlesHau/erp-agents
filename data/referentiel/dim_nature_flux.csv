@@ -1,0 +1,11 @@
+value,name
+ENC_CLI,Encaissement client
+DEC_FRS,Décaissement fournisseur
+DEC_IMM,Décaissement sur immobilisations
+DEC_SAL,Virement des salaires
+DEC_SOC,Paiement des organismes sociaux
+DEC_FIS,Paiement des impôts et de la TVA
+FIN_EMP,Emprunts : tirages et remboursements
+FRAIS_BQ,Frais bancaires
+TRF_INT,Virement interne entre comptes
+INTERCO,Flux avec une entité du groupe

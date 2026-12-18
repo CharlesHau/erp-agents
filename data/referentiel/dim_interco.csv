@@ -1,0 +1,7 @@
+value,name,is_default
+999,Hors groupe (valeur par défaut),True
+FR01,Entité partenaire FR01,False
+FR02,Entité partenaire FR02,False
+BE01,Entité partenaire BE01,False
+LU01,Entité partenaire LU01,False
+CH01,Entité partenaire CH01,False

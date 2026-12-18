@@ -1,0 +1,41 @@
+value,name,is_header,parent,excluded_from_financial_statements
+AM00,4 - Dotations aux ammo.,True,,False
+AM01,Dotations aux amo.,False,AM00,False
+CA00,1 - Chiffre affaires,True,,False
+CA01,Honoraires récurrents,False,CA00,False
+CA02,Débours et déplacements clientèle,False,CA00,False
+CA23,Honoraires non récurrents,False,CA00,False
+CA24,Sous-Traitance Vendue,False,CA00,False
+CA26,Sous-Traitance Achetée,False,CA00,False
+CA27,Variation En-Cours (+/-),False,CA00,False
+CA50,Débours et frais refacturés produits,False,CA00,False
+CA51,Production immobilisée,False,CA00,False
+EX00,5 -  Except. Et Financier,True,,False
+EX18,Prod. (-) ou (+) Financier,False,EX00,False
+EX19,Prod. (-) ou (+) Excep.,False,EX00,False
+FI00,3 - Frais Généraux,True,,False
+FI10,Informatique,False,FI00,False
+FI11,Locaux,False,FI00,False
+FI12,Bureaux / Fournitures,False,FI00,False
+FI13,Formation / Documentation,False,FI00,False
+FI14,Impôts & Taxes,False,FI00,False
+FI17,Autres Frais Généraux,False,FI00,False
+FI25,Marketing & Développement,False,FI00,False
+FP00,2 - Frais de personnel,True,,False
+FP04,Production,False,FP00,False
+FP05,Administratif,False,FP00,False
+FP06,Charges sociales production,False,FP00,False
+FP07,Personnel Extérieur,False,FP00,False
+FP08,Charges sociales administratif,False,FP00,False
+FP28,Participation des Salariés,False,FP00,False
+FP31,Associés,False,FP00,False
+IS00,6 - Impots sur les sociétés,True,,False
+IS20,IS,False,IS00,False
+PR08,Redevance IEO,False,,False
+PR09,Déplacements hors clientèle,False,,False
+PR16,Dépréciation des créances,False,,False
+HE00,7 - Statistiques heures (hors P&L),True,,True
+HE01,Heures facturables,False,HE00,True
+HE02,Heures non facturables,False,HE00,True
+HE03,Absences,False,HE00,True
+HE04,Boni / mali de mission,False,HE00,True

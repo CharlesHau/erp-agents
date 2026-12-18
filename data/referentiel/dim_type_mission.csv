@@ -1,0 +1,20 @@
+value,name,derived_service_line,revenue_account,billing,wip_method
+CO_TEN,Tenue comptable,CO,706100,Forfait mensuel,DAF
+CO_REV,Révision et établissement des comptes,CO,706100,"Forfait annuel, facturé à la clôture",AVH
+CO_FIS,Déclarations fiscales,CO,706100,Forfait annuel,AVH
+CO_CNS,Consolidation,CO,706500,Ponctuel,AVH
+SO_PAI,Paie,SO,706100,Forfait mensuel par bulletin,DAF
+SO_CNS,Conseil social et RH,SO,706500,Régie,DAF
+JU_APP,Approbation des comptes,JU,706100,Forfait annuel,AVH
+JU_OPS,"Opérations sur capital, créations",JU,706500,Ponctuel,JAL
+AU_CAC,Commissariat aux comptes,AU,706100,Forfait annuel (mandat de 6 ou 3 exercices),AVH
+AU_CON,Audit contractuel,AU,706500,Ponctuel,AVH
+CS_RST,Restructuration et prévention,CS,706500,Régie,DAF
+CS_TRA,Transmission et évaluation,CS,706500,Ponctuel,AVH
+CS_GES,Conseil en gestion,CS,706500,Régie,DAF
+CO_GEN,Comptabilité – non affecté,CO,,Coûts seulement,
+SO_GEN,Social – non affecté,SO,,Coûts seulement,
+JU_GEN,Juridique – non affecté,JU,,Coûts seulement,
+AU_GEN,Audit – non affecté,AU,,Coûts seulement,
+CS_GEN,Conseil – non affecté,CS,,Coûts seulement,
+ST_STR,Frais de structure,ST,,Coûts seulement,

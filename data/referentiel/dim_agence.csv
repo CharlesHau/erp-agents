@@ -1,0 +1,14 @@
+value,name,legal_entity,role,revenue_share_pct
+PAR,Paris,FR01,"Cœur d'activité, siège opérationnel",55
+LYO,Lyon,FR01,Pôle industrie,13
+BOR,Bordeaux,FR01,Pôle viticulture et agriculture,10
+LIL,Lille,FR01,"Pôle commerce, transport et restructuration",9
+NAN,Nantes,FR01,Pôle social et artisanat,8
+MAR,Marseille,FR01,"Pôle TPE, tourisme et maritime",5
+SIEGE,Paris,FR01,"Fonctions centrales (direction, DAF, IT, RH)",0
+BRU,Bruxelles,BE01,Agence principale Belgique,75
+LIE,Liège,BE01,Agence régionale,25
+LUX,Luxembourg,LU01,Agence unique,100
+GEN,Genève,CH01,Agence principale Suisse,65
+LAU,Lausanne,CH01,Agence régionale,35
+TLS,Toulouse,FR02,"Cabinet racheté, agence unique",100

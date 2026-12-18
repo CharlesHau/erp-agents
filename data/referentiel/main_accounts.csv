@@ -1,0 +1,169 @@
+account_number,name,account_class,account_type,origin,reporting_nature,allow_manual_entry,is_control_account,party_group,is_bank,is_fixed_asset,requires_reversal_date,must_be_zero_at_closing,is_statistical,posting_event,control_note,remark
+101300,"Capital souscrit, appelé, versé",1,EQUITY,PCG,,True,False,,False,False,False,False,False,,,
+106100,Réserve légale,1,EQUITY,PCG,,True,False,,False,False,False,False,False,,,
+106800,Autres réserves,1,EQUITY,PCG,,True,False,,False,False,False,False,False,,,
+110000,Report à nouveau créditeur,1,EQUITY,PCG,,True,False,,False,False,False,False,False,,,
+119000,Report à nouveau débiteur,1,EQUITY,PCG,,True,False,,False,False,False,False,False,,,
+120000,Résultat de l'exercice (bénéfice),1,EQUITY,PCG,,True,False,,False,False,False,False,False,,,
+129000,Résultat de l'exercice (perte),1,EQUITY,PCG,,True,False,,False,False,False,False,False,,,
+151100,Provisions pour litiges,1,LIABILITY,PCG,,True,False,,False,False,False,False,False,C05,,C05
+151500,Provisions pour pertes à terminaison,1,LIABILITY,PCG,,True,False,,False,False,False,False,False,C07,,C07
+153000,Provisions pour pensions et obligations similaires,1,LIABILITY,PCG,,True,False,,False,False,False,False,False,P09,,P09
+164000,Emprunts auprès des établissements de crédit,1,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,Remboursements : nature de flux FIN_EMP côté banque
+165000,Dépôts et cautionnements reçus,1,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+168800,Intérêts courus sur emprunts,1,LIABILITY,PCG,,True,False,,False,False,False,False,False,F01,,F01
+205100,Logiciels et licences,2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation (groupe LOGI) ; saisie manuelle bloquée,
+213500,"Installations générales, agencements",2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation (groupe AGEN) ; saisie manuelle bloquée,
+218300,Matériel de bureau et informatique,2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation (groupe INFO) ; saisie manuelle bloquée,
+218400,Mobilier,2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation (groupe MOB) ; saisie manuelle bloquée,
+261000,Titres de participation,2,ASSET,PCG,,True,False,,False,False,False,False,False,F02,,F02
+275000,Dépôts et cautionnements versés,2,ASSET,PCG,,True,False,,False,False,False,False,False,,,Dépôts de garantie des baux
+280510,Amortissements des logiciels,2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation ; saisie manuelle bloquée,
+281350,Amortissements des agencements,2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation ; saisie manuelle bloquée,
+281830,Amortissements du matériel informatique,2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation ; saisie manuelle bloquée,
+281840,Amortissements du mobilier,2,ASSET,PCG,,False,False,,False,True,False,False,False,,Immobilisation ; saisie manuelle bloquée,
+401100,Fournisseurs – France,4,LIABILITY,PCG,,False,True,FRS-FR,False,False,False,False,False,,Collectif fournisseurs FRS-FR ; saisie manuelle bloquée,
+401200,Fournisseurs – étranger,4,LIABILITY,Ext. cabinet,,False,True,FRS-ETR,False,False,False,False,False,,Collectif fournisseurs FRS-ETR ; saisie manuelle bloquée,
+401900,Fournisseurs – intragroupe,4,LIABILITY,Ext. cabinet,,False,True,FRS-GRP,False,False,False,False,False,,Collectif fournisseurs FRS-GRP ; saisie manuelle bloquée,
+404000,Fournisseurs d'immobilisations,4,LIABILITY,PCG,,False,True,FRS-IMMO,False,False,False,False,False,,Collectif fournisseurs FRS-IMMO ; saisie manuelle bloquée,
+408100,Fournisseurs – factures non parvenues,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,OD de clôture
+411100,Clients – France,4,ASSET,PCG,,False,True,CLI-FR,False,False,False,False,False,,Collectif clients CLI-FR ; saisie manuelle bloquée,agence du client
+411200,Clients – étranger,4,ASSET,Ext. cabinet,,False,True,CLI-ETR,False,False,False,False,False,,Collectif clients CLI-ETR ; saisie manuelle bloquée,
+411900,Clients – intragroupe,4,ASSET,Ext. cabinet,,False,True,CLI-GRP,False,False,False,False,False,,Collectif clients CLI-GRP ; saisie manuelle bloquée,
+416000,Clients douteux ou litigieux,4,ASSET,PCG,,True,True,,False,False,False,False,False,,Collectif clients (transfert),Reclassement après X jours d'impayé
+418200,Clients – factures à établir (FAE),4,ASSET,PCG,,True,False,,False,False,True,False,False,,,Encours : contrepartie de 706300
+419100,Clients – avances et acomptes reçus,4,LIABILITY,PCG,,True,True,,False,False,False,False,False,,Collectif clients (acomptes),
+421000,Personnel – rémunérations dues,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+421200,Personnel – notes de frais à rembourser,4,LIABILITY,Ext. cabinet,,True,True,FRS-SAL,False,False,False,False,False,P08,Collectif fournisseurs FRS-SAL,P08
+428200,Dettes provisionnées pour congés payés,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+428400,Dettes provisionnées pour participation des salariés,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+428600,Personnel – autres charges à payer (primes),4,LIABILITY,PCG,,True,False,,False,False,False,False,False,P07,,P07
+431000,Sécurité sociale (URSSAF),4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+437100,"Autres organismes sociaux (retraite, prévoyance)",4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+438200,Charges sociales sur congés payés,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+438600,Organismes sociaux – charges sur primes à payer,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,P07,,P07
+444000,État – impôt sur les bénéfices,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+444100,État – acomptes d'impôt sur les bénéfices,4,ASSET,Ext. cabinet,,True,False,,False,False,False,False,False,C04,,C04
+445200,TVA due intracommunautaire (autoliquidation),4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,Achats UE et services étrangers
+445510,TVA à décaisser,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+445620,TVA déductible sur immobilisations,4,ASSET,PCG,,True,False,,False,False,False,False,False,,,Agence héritée de la ligne d'origine
+445660,TVA déductible sur autres biens et services,4,ASSET,PCG,,True,False,,False,False,False,False,False,,,Agence héritée de la ligne d'origine
+445662,TVA déductible intracommunautaire (autoliquidation),4,ASSET,PCG (s/c cabinet),,True,False,,False,False,False,False,False,,,Pendant du 445200
+445710,TVA collectée,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,Agence héritée de la ligne d'origine
+445800,TVA à régulariser,4,ASSET_LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+448600,État – charges à payer,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,T02,,T02
+451000,Groupe – comptes courants (convention de trésorerie),4,ASSET_LIABILITY,PCG,,True,False,,False,False,False,False,False,G04,,G04
+451100,Groupe – intégration fiscale,4,ASSET_LIABILITY,Ext. cabinet,,True,False,,False,False,False,False,False,G06,,G06
+455000,Associés – comptes courants,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+457000,Associés – dividendes à payer,4,LIABILITY,PCG,,True,False,,False,False,False,False,False,G05,,G05
+462000,Créances sur cessions d'immobilisations,4,ASSET,PCG,,True,False,,False,False,False,False,False,I03,,I03
+467000,Autres comptes débiteurs ou créditeurs,4,ASSET_LIABILITY,PCG,,True,False,,False,False,False,False,False,,,
+471000,Compte d'attente,4,ASSET_LIABILITY,PCG,,True,False,,False,False,False,True,False,,,Doit être soldé à la clôture (contrôle)
+486000,Charges constatées d'avance,4,ASSET,PCG,,True,False,,False,False,False,False,False,,,
+487000,Produits constatés d'avance,4,LIABILITY,PCG,,True,False,,False,False,True,False,False,,,Encours : contrepartie de 706400 ; forfaits facturés d'avance
+491000,Dépréciations des comptes clients,4,ASSET,PCG,,True,False,,False,False,False,False,False,,,
+512100,Banque principale (EUR),5,ASSET,PCG,,False,False,,True,False,False,False,False,,Banque ; saisie manuelle bloquée,
+512200,Banque secondaire (EUR),5,ASSET,PCG,,False,False,,True,False,False,False,False,,Banque ; saisie manuelle bloquée,
+512400,Banque – compte en devises,5,ASSET,PCG,,True,False,,True,False,False,False,False,,Banque,CHF / USD
+530000,Caisse,5,ASSET,PCG,,True,False,,False,False,False,False,False,,,
+580000,Virements internes,5,ASSET_LIABILITY,PCG,,True,False,,False,False,False,True,False,,,"Transit entre deux comptes bancaires, doit être soldé"
+604000,Sous-traitance de missions (études et prestations achetées),6,EXPENSE,PCG,CA26,True,False,,False,False,False,False,False,,,Imputée aux missions
+606100,"Fournitures non stockables (énergie, eau)",6,EXPENSE,PCG,FI11,True,False,,False,False,False,False,False,,,
+606400,Fournitures administratives,6,EXPENSE,PCG,FI12,True,False,,False,False,False,False,False,,,
+606800,Petit équipement informatique (sous le seuil d'immobilisation),6,EXPENSE,PCG,FI10,True,False,,False,False,False,False,False,,,
+611000,Sous-traitance générale,6,EXPENSE,PCG,CA26,True,False,,False,False,False,False,False,,,Imputée aux missions
+613200,Locations immobilières,6,EXPENSE,PCG,FI11,True,False,,False,False,False,False,False,,,
+613500,Locations mobilières,6,EXPENSE,PCG,FI12,True,False,,False,False,False,False,False,,,
+613520,Locations et leasing de matériel informatique,6,EXPENSE,Ext. cabinet,FI10,True,False,,False,False,False,False,False,,,
+614000,Charges locatives et de copropriété,6,EXPENSE,PCG,FI11,True,False,,False,False,False,False,False,,,
+615200,Entretien et réparations sur biens immobiliers,6,EXPENSE,PCG,FI11,True,False,,False,False,False,False,False,,,
+615610,Maintenance informatique et logiciels,6,EXPENSE,Ext. cabinet,FI10,True,False,,False,False,False,False,False,,,
+615620,Maintenance – autres,6,EXPENSE,Ext. cabinet,FI12,True,False,,False,False,False,False,False,,,
+616000,Primes d'assurances,6,EXPENSE,PCG,FI17,True,False,,False,False,False,False,False,,,Dont RC professionnelle
+618100,Documentation générale,6,EXPENSE,PCG,FI13,True,False,,False,False,False,False,False,,,
+618300,Documentation technique (bases juridiques et fiscales),6,EXPENSE,PCG,FI13,True,False,,False,False,False,False,False,,,
+618500,"Frais de colloques, séminaires, conférences",6,EXPENSE,PCG,FI13,True,False,,False,False,False,False,False,,,Formations externes
+621100,Personnel intérimaire,6,EXPENSE,PCG,FP07,True,False,,False,False,False,False,False,,,
+621400,Personnel détaché ou prêté,6,EXPENSE,PCG,FP07,True,False,,False,False,False,False,False,,,
+622600,Honoraires,6,EXPENSE,PCG,FI17,True,False,,False,False,False,False,False,,,
+622700,Frais d'actes et formalités pour le compte de clients,6,EXPENSE,PCG,CA02,True,False,,False,False,False,False,False,,,Imputée aux missions ; refacturée en 708100 (CA50)
+622800,Rémunérations d'intermédiaires – divers,6,EXPENSE,PCG,FI17,True,False,,False,False,False,False,False,,,
+623100,Annonces et insertions,6,EXPENSE,PCG,FI25,True,False,,False,False,False,False,False,,,
+623400,Cadeaux à la clientèle,6,EXPENSE,PCG,FI25,True,False,,False,False,False,False,False,,,
+623600,Catalogues et imprimés,6,EXPENSE,PCG,FI25,True,False,,False,False,False,False,False,,,
+625110,Déplacements – missions clients,6,EXPENSE,Ext. cabinet,CA02,True,False,,False,False,False,False,False,,,Imputée aux missions
+625120,Déplacements – internes,6,EXPENSE,Ext. cabinet,PR09,True,False,,False,False,False,False,False,,,
+625700,Réceptions,6,EXPENSE,PCG,FI25,True,False,,False,False,False,False,False,,,
+626100,Frais postaux et d'affranchissement,6,EXPENSE,PCG (s/c cabinet),FI12,True,False,,False,False,False,False,False,,,
+626200,Télécommunications,6,EXPENSE,PCG (s/c cabinet),FI10,True,False,,False,False,False,False,False,,,
+627000,Services bancaires et assimilés,6,EXPENSE,PCG,FI17,True,False,,False,False,False,False,False,,,
+628100,Concours divers (cotisations professionnelles),6,EXPENSE,PCG,FI17,True,False,,False,False,False,False,False,,,"Ordre des experts-comptables, CRCC"
+631100,Taxe sur les salaires,6,EXPENSE,PCG,FI14,True,False,,False,False,False,False,False,,,
+633300,Participation à la formation professionnelle continue,6,EXPENSE,PCG,FI14,True,False,,False,False,False,False,False,,,Taxe formation : FI14 (ou FI13 ?)
+635110,Cotisation foncière des entreprises (CFE),6,EXPENSE,PCG,FI14,True,False,,False,False,False,False,False,,,
+635120,Cotisation sur la valeur ajoutée des entreprises (CVAE),6,EXPENSE,PCG,FI14,True,False,,False,False,False,False,False,T02,,T02
+637800,Taxes diverses,6,EXPENSE,PCG,FI14,True,False,,False,False,False,False,False,,,
+641100,Salaires – personnel de production,6,EXPENSE,Ext. cabinet,FP04,True,False,,False,False,False,False,False,,,Agence seule
+641110,Congés payés – personnel de production,6,EXPENSE,Ext. cabinet,FP04,True,False,,False,False,False,False,False,,,Agence seule
+641120,Primes et gratifications – personnel de production,6,EXPENSE,Ext. cabinet,FP04,True,False,,False,False,False,False,False,,,Agence seule
+641500,Salaires – personnel administratif,6,EXPENSE,Ext. cabinet,FP05,True,False,,False,False,False,False,False,,,Agence seule (SIEGE pour les fonctions centrales)
+641510,Congés payés – personnel administratif,6,EXPENSE,Ext. cabinet,FP05,True,False,,False,False,False,False,False,,,Agence seule
+641520,Primes et gratifications – personnel administratif,6,EXPENSE,Ext. cabinet,FP05,True,False,,False,False,False,False,False,,,Agence seule
+645100,Cotisations URSSAF – production,6,EXPENSE,Ext. cabinet,FP06,True,False,,False,False,False,False,False,,,Agence seule
+645110,Cotisations retraite – production,6,EXPENSE,Ext. cabinet,FP06,True,False,,False,False,False,False,False,,,Agence seule
+645120,Cotisations assurance chômage – production,6,EXPENSE,Ext. cabinet,FP06,True,False,,False,False,False,False,False,,,Agence seule
+645500,Cotisations URSSAF – administratif,6,EXPENSE,Ext. cabinet,FP08,True,False,,False,False,False,False,False,,,Agence seule
+645510,Cotisations retraite – administratif,6,EXPENSE,Ext. cabinet,FP08,True,False,,False,False,False,False,False,,,Agence seule
+645520,Cotisations assurance chômage – administratif,6,EXPENSE,Ext. cabinet,FP08,True,False,,False,False,False,False,False,,,Agence seule
+647500,Médecine du travail,6,EXPENSE,PCG,FP08,True,False,,False,False,False,False,False,,,Agence seule ; FP08 par défaut (à valider)
+648000,Autres charges de personnel (titres-restaurant…),6,EXPENSE,PCG,FP05,True,False,,False,False,False,False,False,,,Agence seule ; FP05 par défaut (à valider)
+651000,Redevances pour licences et logiciels (SaaS),6,EXPENSE,PCG,FI10,True,False,,False,False,False,False,False,,,
+651200,Redevance de réseau (marque),6,EXPENSE,Ext. cabinet,PR08,True,False,,False,False,False,False,False,,,Redevance IEO
+653000,Rémunérations des associés et mandataires sociaux,6,EXPENSE,PCG,FP31,True,False,,False,False,False,False,False,,,Agence seule
+654000,Pertes sur créances irrécouvrables,6,EXPENSE,PCG,PR16,True,False,,False,False,False,False,False,,,
+658000,Pénalités et autres charges,6,EXPENSE,PCG,FI17,True,False,,False,False,False,False,False,,,
+661100,Intérêts des emprunts,6,EXPENSE,PCG,EX18,True,False,,False,False,False,False,False,,,
+661500,Intérêts des comptes courants,6,EXPENSE,PCG,EX18,True,False,,False,False,False,False,False,G04,,G04
+665000,Escomptes accordés,6,EXPENSE,PCG,EX18,True,False,,False,False,False,False,False,,,
+666000,Pertes de change financières,6,EXPENSE,PCG,EX18,True,False,,False,False,False,False,False,,,
+672000,Charges sur exercices antérieurs,6,EXPENSE,PCG,EX19,True,False,,False,False,False,False,False,,,
+675000,Valeurs comptables des éléments d'actif cédés,6,EXPENSE,PCG,EX19,True,False,,False,False,False,False,False,I03,,I03
+678000,Autres charges exceptionnelles,6,EXPENSE,PCG,EX19,True,False,,False,False,False,False,False,,,
+681110,Dotations aux amortissements des immobilisations incorporelles,6,EXPENSE,PCG,AM01,True,False,,False,False,False,False,False,,,Agence de l'immobilisation
+681120,Dotations aux amortissements des immobilisations corporelles,6,EXPENSE,PCG,AM01,True,False,,False,False,False,False,False,,,Agence de l'immobilisation
+681500,Dotations aux provisions d'exploitation,6,EXPENSE,PCG,AM01,True,False,,False,False,False,False,False,,,Provisions d'exploitation (hors créances) : AM01 (à valider)
+681740,Dotations aux dépréciations des créances,6,EXPENSE,PCG,PR16,True,False,,False,False,False,False,False,,,
+691000,Participation des salariés aux résultats,6,EXPENSE,PCG,FP28,True,False,,False,False,False,False,False,,,Agence seule
+695100,Impôt sur les bénéfices,6,EXPENSE,PCG,IS20,True,False,,False,False,False,False,False,,,
+695200,Charge ou produit d'intégration fiscale,6,EXPENSE,Ext. cabinet,IS20,True,False,,False,False,False,False,False,G06,,G06
+706100,Honoraires récurrents,7,REVENUE,Ext. cabinet,CA01,True,False,,False,False,False,False,False,,,Forfaits et missions récurrentes
+706300,Honoraires – factures à établir (FAE),7,REVENUE,Ext. cabinet,CA27,True,False,,False,False,True,False,False,,,Encours : contrepartie 418200 ; extourné à l'ouverture de la période suivante
+706400,Honoraires – produits constatés d'avance (PCA),7,REVENUE,Ext. cabinet,CA27,True,False,,False,False,True,False,False,,,Encours : contrepartie 487000 ; extourné à l'ouverture de la période suivante
+706500,Honoraires exceptionnels,7,REVENUE,Ext. cabinet,CA23,True,False,,False,False,False,False,False,,,Missions ponctuelles
+706600,Honoraires – sous-traitance vendue,7,REVENUE,Ext. cabinet,CA24,True,False,,False,False,False,False,False,,,Missions réalisées pour un confrère
+708100,Débours refacturés,7,REVENUE,Ext. cabinet,CA50,True,False,,False,False,False,False,False,,,Pendant du 622700
+708400,Mise à disposition de personnel intragroupe,7,REVENUE,PCG,FP07,True,False,,False,False,False,False,False,G03,,G03
+708800,Refacturations intragroupe,7,REVENUE,Ext. cabinet,FI17,True,False,,False,False,False,False,False,,,"Frais de structure refacturés aux autres entités, présentés en moins des frais généraux"
+709000,"Rabais, remises et ristournes accordés",7,REVENUE,PCG,CA01,True,False,,False,False,False,False,False,,,Avoirs commerciaux
+721000,Production immobilisée – immobilisations incorporelles,7,REVENUE,PCG,CA51,True,False,,False,False,False,False,False,,,Logiciels développés en interne
+741000,Subventions d'exploitation,7,REVENUE,PCG,EX19,True,False,,False,False,False,False,False,,,Aucune nature d'exploitation adaptée : EX19 par défaut (à valider)
+758000,Indemnités et autres produits,7,REVENUE,PCG,FI17,True,False,,False,False,False,False,False,,,Aucune nature dédiée : FI17 en diminution (à valider)
+761100,Produits de participations (dividendes reçus),7,REVENUE,PCG,EX18,True,False,,False,False,False,False,False,G05,,G05
+763000,Revenus des autres créances (intérêts de comptes courants),7,REVENUE,PCG,EX18,True,False,,False,False,False,False,False,G04,,G04
+763800,Pénalités et indemnités de retard facturées,7,REVENUE,Ext. cabinet,EX18,True,False,,False,False,False,False,False,V13,,V13
+764000,Revenus des valeurs mobilières de placement,7,REVENUE,PCG,EX18,True,False,,False,False,False,False,False,,,
+765000,Escomptes obtenus,7,REVENUE,PCG,EX18,True,False,,False,False,False,False,False,,,
+766000,Gains de change financiers,7,REVENUE,PCG,EX18,True,False,,False,False,False,False,False,,,
+768000,Autres produits financiers,7,REVENUE,PCG,EX18,True,False,,False,False,False,False,False,,,
+772000,Produits sur exercices antérieurs,7,REVENUE,PCG,EX19,True,False,,False,False,False,False,False,,,
+775000,Produits des cessions d'éléments d'actif,7,REVENUE,PCG,EX19,True,False,,False,False,False,False,False,I03,,I03
+778000,Autres produits exceptionnels,7,REVENUE,PCG,EX19,True,False,,False,False,False,False,False,,,
+781500,Reprises sur provisions d'exploitation,7,REVENUE,PCG,AM01,True,False,,False,False,False,False,False,,,Présentées en net des dotations
+781740,Reprises sur dépréciations des créances,7,REVENUE,PCG,PR16,True,False,,False,False,False,False,False,,,Présentées en net des dotations
+860100,Heures facturables sur missions clients,8,STATISTICAL,Fictif cl. 8,HE01,True,False,,False,False,False,False,True,H01,,H01
+860200,Heures non facturables (temps interne),8,STATISTICAL,Fictif cl. 8,HE02,True,False,,False,False,False,False,True,H01,,H01
+860300,"Absences (congés, RTT, jours fériés)",8,STATISTICAL,Fictif cl. 8,HE03,True,False,,False,False,False,False,True,H01,,H01
+861000,Boni de mission,8,STATISTICAL,Fictif cl. 8,HE04,True,False,,False,False,False,False,True,C07,,C07
+862000,Mali de mission,8,STATISTICAL,Fictif cl. 8,HE04,True,False,,False,False,False,False,True,C07,,C07
+869000,Contrepartie des heures,8,STATISTICAL,Fictif cl. 8,,True,False,,False,False,False,False,True,H01,,H01
+869100,Contrepartie des boni et mali,8,STATISTICAL,Fictif cl. 8,,True,False,,False,False,False,False,True,C07,,C07

@@ -1,0 +1,6 @@
+code,country,accounting_currency,role,simulated
+FR01,France,EUR,"Société mère, porte le siège et les fonctions centrales",True
+BE01,Belgique,EUR,Filiale,True
+LU01,Luxembourg,EUR,Filiale,True
+CH01,Suisse,CHF,Filiale,True
+FR02,France,EUR,"Cabinet racheté (Toulouse), acquisition par titres",False
