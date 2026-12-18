@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     ForeignKey,
+    Index,
     SmallInteger,
     String,
     Text,
@@ -83,3 +84,92 @@ class LegalEntity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     accounting_currency: Mapped[Currency] = relationship(
         foreign_keys=[accounting_currency_id]
     )
+
+
+class FiscalCalendar(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "fiscal_calendar"
+    __table_args__ = (UniqueConstraint("code", name="uq_fiscal_calendar_code"),)
+
+    code: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+
+    years: Mapped[list["FiscalYear"]] = relationship(
+        back_populates="calendar", order_by="FiscalYear.start_date"
+    )
+
+
+class FiscalYear(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "fiscal_year"
+    __table_args__ = (
+        UniqueConstraint(
+            "fiscal_calendar_id", "name", name="uq_fiscal_year_calendar_name"
+        ),
+        CheckConstraint("end_date > start_date", name="end_after_start"),
+    )
+
+    fiscal_calendar_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("fiscal_calendar.id"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(20), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+
+    calendar: Mapped[FiscalCalendar] = relationship(back_populates="years")
+    periods: Mapped[list["FiscalPeriod"]] = relationship(
+        back_populates="year", order_by="FiscalPeriod.number"
+    )
+
+
+class FiscalPeriod(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "fiscal_period"
+    __table_args__ = (
+        UniqueConstraint(
+            "fiscal_year_id", "number", name="uq_fiscal_period_year_number"
+        ),
+        CheckConstraint("end_date >= start_date", name="end_not_before_start"),
+        CheckConstraint("number BETWEEN 0 AND 13", name="number_range"),
+        CheckConstraint(
+            "period_type IN ('OPENING', 'OPERATING', 'CLOSING')",
+            name="period_type_values",
+        ),
+        Index("ix_fiscal_period_dates", "start_date", "end_date"),
+    )
+
+    fiscal_year_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("fiscal_year.id"), nullable=False
+    )
+    number: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    period_type: Mapped[str] = mapped_column(String(10), nullable=False)
+
+    year: Mapped[FiscalYear] = relationship(back_populates="periods")
+
+
+class LedgerPeriodStatus(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "ledger_period_status"
+    __table_args__ = (
+        UniqueConstraint(
+            "legal_entity_id",
+            "fiscal_period_id",
+            name="uq_ledger_period_status_entity_period",
+        ),
+        CheckConstraint(
+            "status IN ('OPEN', 'ON_HOLD', 'CLOSED')", name="status_values"
+        ),
+    )
+
+    legal_entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("legal_entity.id"), nullable=False
+    )
+    fiscal_period_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("fiscal_period.id"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+
+    legal_entity: Mapped[LegalEntity] = relationship()
+    period: Mapped[FiscalPeriod] = relationship()

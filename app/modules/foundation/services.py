@@ -1,5 +1,6 @@
 import re
-from datetime import date
+import calendar as _calendar
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -8,7 +9,15 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessRuleViolation
 from app.core.money import round_amount
-from app.modules.foundation.models import Currency, ExchangeRate, LegalEntity
+from app.modules.foundation.models import (
+    Currency,
+    ExchangeRate,
+    FiscalCalendar,
+    FiscalPeriod,
+    FiscalYear,
+    LedgerPeriodStatus,
+    LegalEntity,
+)
 from app.modules.foundation.schemas import RATE_DECIMALS
 
 _CODE_RE = re.compile(r"^[A-Z]{3}$")
@@ -265,6 +274,16 @@ def create_legal_entity(
     except IntegrityError:
         raise _duplicate(dup_msg) from None
     entity.accounting_currency = currency
+    # ADR-002 decision 4: a new entity cannot post until its periods are opened.
+    period_ids = session.scalars(select(FiscalPeriod.id)).all()
+    if period_ids:
+        session.add_all(
+            LedgerPeriodStatus(
+                legal_entity_id=entity.id, fiscal_period_id=pid, status="ON_HOLD"
+            )
+            for pid in period_ids
+        )
+        session.flush()
     return entity
 
 
@@ -322,3 +341,291 @@ def update_legal_entity(
         entity.is_active = is_active
     session.flush()
     return entity
+
+
+# --- Fiscal calendar (ADR-002) --------------------------------------------
+
+_STATUSES = ("OPEN", "ON_HOLD", "CLOSED")
+_MONTHS_FR = (
+    "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+    "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
+)
+
+
+def _not_found(message: str, field: str) -> BusinessRuleViolation:
+    return BusinessRuleViolation("REF-NOT-FOUND", message, field, status_code=404)
+
+
+def add_months(d: date, n: int) -> date:
+    """`d` shifted by `n` months; the day is capped to the last day of the target month."""
+    index = d.year * 12 + (d.month - 1) + n
+    year, month = divmod(index, 12)
+    month += 1
+    day = min(d.day, _calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _normalize_calendar_code(code: str) -> str:
+    value = (code or "").strip().upper()
+    if not value or len(value) > 20:
+        raise _invalid("Le code calendrier doit comporter 1 à 20 caractères.", "code")
+    return value
+
+
+def _normalize_status(status: str) -> str:
+    value = (status or "").strip().upper()
+    if value not in _STATUSES:
+        raise _invalid(
+            f"Statut inconnu : {status!r} (attendu : OPEN, ON_HOLD ou CLOSED).", "status"
+        )
+    return value
+
+
+def create_fiscal_calendar(session: Session, code: str, name: str) -> FiscalCalendar:
+    code = _normalize_calendar_code(code)
+    if not name or not name.strip():
+        raise _invalid("Le libellé est obligatoire.", "name")
+    dup_msg = f"Le calendrier {code} existe déjà."
+    if _find_calendar(session, code):
+        raise _duplicate(dup_msg)
+    cal = FiscalCalendar(code=code, name=name.strip())
+    try:
+        with session.begin_nested():
+            session.add(cal)
+    except IntegrityError:
+        raise _duplicate(dup_msg) from None
+    return cal
+
+
+def _find_calendar(session: Session, code: str) -> FiscalCalendar | None:
+    return session.scalar(select(FiscalCalendar).where(FiscalCalendar.code == code))
+
+
+def list_fiscal_calendars(session: Session) -> list[FiscalCalendar]:
+    return list(session.scalars(select(FiscalCalendar).order_by(FiscalCalendar.code)))
+
+
+def read_fiscal_calendar(session: Session, code: str) -> FiscalCalendar:
+    cal = _find_calendar(session, (code or "").strip().upper())
+    if cal is None:
+        raise _not_found(f"Calendrier {code} introuvable.", "calendar")
+    return cal
+
+
+def _generate_periods(start: date, end: date) -> list[dict]:
+    periods = [
+        dict(number=0, name="Ouverture", period_type="OPENING", start_date=start, end_date=start)
+    ]
+    for k in range(1, 13):
+        p_start = add_months(start, k - 1)
+        p_end = add_months(start, k) - timedelta(days=1)
+        periods.append(
+            dict(
+                number=k,
+                name=f"{_MONTHS_FR[p_start.month - 1]} {p_start.year}",
+                period_type="OPERATING",
+                start_date=p_start,
+                end_date=p_end,
+            )
+        )
+    periods.append(
+        dict(number=13, name="Clôture", period_type="CLOSING", start_date=end, end_date=end)
+    )
+    return periods
+
+
+def create_fiscal_year(
+    session: Session,
+    calendar_code: str,
+    start_date: date,
+    name: str | None = None,
+    initial_status: str = "OPEN",
+) -> FiscalYear:
+    cal = read_fiscal_calendar(session, calendar_code)
+    # Verrou sur le calendrier : deux créations d'exercice concurrentes ne peuvent pas
+    # passer le contrôle de contiguïté en même temps (revue T-004, réserve 3).
+    session.refresh(cal, with_for_update=True)
+    if start_date.day != 1:
+        # ADR-002 décision 1 bis (validée par Charles le 18/12/2026) : périodes mensuelles
+        # régulières, calées sur les mois civils.
+        raise _invalid("Un exercice doit commencer le 1er d'un mois.", "start_date")
+    status = _normalize_status(initial_status)
+    end_date = add_months(start_date, 12) - timedelta(days=1)
+    default_name = (
+        str(start_date.year)
+        if start_date.year == end_date.year
+        else f"{start_date.year}-{end_date.year}"
+    )
+    name = (name or "").strip() or default_name
+    if len(name) > 20:
+        raise _invalid("Le nom de l'exercice est limité à 20 caractères.", "name")
+    dup_msg = f"L'exercice {name} existe déjà dans le calendrier {cal.code}."
+    if session.scalar(
+        select(FiscalYear.id).where(
+            FiscalYear.fiscal_calendar_id == cal.id, FiscalYear.name == name
+        )
+    ):
+        raise _duplicate(dup_msg)
+
+    first_start = session.scalar(
+        select(FiscalYear.start_date)
+        .where(FiscalYear.fiscal_calendar_id == cal.id)
+        .order_by(FiscalYear.start_date)
+        .limit(1)
+    )
+    if first_start is not None:
+        last_end = session.scalar(
+            select(FiscalYear.end_date)
+            .where(FiscalYear.fiscal_calendar_id == cal.id)
+            .order_by(FiscalYear.end_date.desc())
+            .limit(1)
+        )
+        if start_date != last_end + timedelta(days=1) and end_date != first_start - timedelta(
+            days=1
+        ):
+            raise _invalid(
+                "L'exercice doit commencer le "
+                f"{(last_end + timedelta(days=1)).isoformat()} ou finir le "
+                f"{(first_start - timedelta(days=1)).isoformat()} "
+                "(exercices contigus, sans trou ni chevauchement).",
+                "start_date",
+            )
+
+    year = FiscalYear(
+        fiscal_calendar_id=cal.id, name=name, start_date=start_date, end_date=end_date
+    )
+    try:
+        with session.begin_nested():
+            session.add(year)
+            session.flush()
+            periods = [
+                FiscalPeriod(fiscal_year_id=year.id, **p)
+                for p in _generate_periods(start_date, end_date)
+            ]
+            session.add_all(periods)
+            session.flush()
+            entity_ids = session.scalars(select(LegalEntity.id)).all()
+            session.add_all(
+                LedgerPeriodStatus(
+                    legal_entity_id=eid, fiscal_period_id=p.id, status=status
+                )
+                for eid in entity_ids
+                for p in periods
+            )
+    except IntegrityError:
+        raise _duplicate(dup_msg) from None
+    year.calendar = cal
+    year.periods = periods
+    return year
+
+
+def list_fiscal_years(session: Session, calendar_code: str) -> list[FiscalYear]:
+    cal = read_fiscal_calendar(session, calendar_code)
+    return list(
+        session.scalars(
+            select(FiscalYear)
+            .where(FiscalYear.fiscal_calendar_id == cal.id)
+            .order_by(FiscalYear.start_date)
+        )
+    )
+
+
+def read_fiscal_year(session: Session, calendar_code: str, year_name: str) -> FiscalYear:
+    cal = read_fiscal_calendar(session, calendar_code)
+    year = session.scalar(
+        select(FiscalYear).where(
+            FiscalYear.fiscal_calendar_id == cal.id, FiscalYear.name == (year_name or "").strip()
+        )
+    )
+    if year is None:
+        raise _not_found(f"Exercice {year_name} introuvable dans {cal.code}.", "year")
+    return year
+
+
+def list_period_statuses(
+    session: Session,
+    entity_code: str,
+    calendar_code: str | None = None,
+    year_name: str | None = None,
+) -> list[LedgerPeriodStatus]:
+    entity = read_legal_entity(session, entity_code)
+    stmt = (
+        select(LedgerPeriodStatus)
+        .join(FiscalPeriod, LedgerPeriodStatus.fiscal_period_id == FiscalPeriod.id)
+        .join(FiscalYear, FiscalPeriod.fiscal_year_id == FiscalYear.id)
+        .where(LedgerPeriodStatus.legal_entity_id == entity.id)
+    )
+    if calendar_code is not None:
+        cal = read_fiscal_calendar(session, calendar_code)
+        stmt = stmt.where(FiscalYear.fiscal_calendar_id == cal.id)
+        if year_name is not None:
+            year = read_fiscal_year(session, cal.code, year_name)
+            stmt = stmt.where(FiscalYear.id == year.id)
+    elif year_name is not None:
+        raise _invalid("Le paramètre year requiert le paramètre calendar.", "calendar")
+    stmt = stmt.order_by(FiscalPeriod.start_date, FiscalPeriod.number)
+    return list(session.scalars(stmt))
+
+
+def set_period_status(
+    session: Session,
+    entity_code: str,
+    calendar_code: str,
+    year_name: str,
+    number: int,
+    status: str,
+) -> LedgerPeriodStatus:
+    entity = read_legal_entity(session, entity_code)
+    year = read_fiscal_year(session, calendar_code, year_name)
+    new_status = _normalize_status(status)
+    row = session.scalar(
+        select(LedgerPeriodStatus)
+        .join(FiscalPeriod, LedgerPeriodStatus.fiscal_period_id == FiscalPeriod.id)
+        .where(
+            LedgerPeriodStatus.legal_entity_id == entity.id,
+            FiscalPeriod.fiscal_year_id == year.id,
+            FiscalPeriod.number == number,
+        )
+    )
+    if row is None:
+        raise _not_found(
+            f"Période {number} introuvable pour l'exercice {year.name} et l'entité {entity.code}.",
+            "period_number",
+        )
+    row.status = new_status
+    session.flush()
+    return row
+
+
+def get_open_period(session: Session, entity_code: str, accounting_date: date) -> FiscalPeriod:
+    """RG-03 / RG-12: the OPERATING period containing the date, which must be OPEN."""
+    entity = get_legal_entity(session, entity_code)
+    rows = session.execute(
+        select(LedgerPeriodStatus.status, FiscalPeriod, FiscalYear.name)
+        .join(FiscalPeriod, LedgerPeriodStatus.fiscal_period_id == FiscalPeriod.id)
+        .join(FiscalYear, FiscalPeriod.fiscal_year_id == FiscalYear.id)
+        .where(
+            LedgerPeriodStatus.legal_entity_id == entity.id,
+            FiscalPeriod.period_type == "OPERATING",
+            FiscalPeriod.start_date <= accounting_date,
+            FiscalPeriod.end_date >= accounting_date,
+        )
+        .order_by(FiscalPeriod.start_date, FiscalPeriod.number)
+    ).all()
+    if not rows:
+        raise BusinessRuleViolation(
+            "RG-03",
+            f"Le {accounting_date.isoformat()} n'appartient à aucune période d'exploitation "
+            f"de l'entité {entity.code}.",
+            "accounting_date",
+        )
+    for status, period, _year_name in rows:
+        if status == "OPEN":
+            return period
+    status, period, year_name = rows[0]
+    raise BusinessRuleViolation(
+        "RG-12",
+        f"La période {period.number} ({period.name}) de l'exercice {year_name} est au statut "
+        f"{status} pour l'entité {entity.code} : comptabilisation impossible.",
+        "accounting_date",
+    )

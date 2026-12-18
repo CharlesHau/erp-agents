@@ -11,9 +11,18 @@ from app.modules.foundation.schemas import (
     CurrencyPatch,
     ExchangeRateCreate,
     ExchangeRateOut,
+    FiscalCalendarCreate,
+    FiscalCalendarOut,
+    FiscalPeriodOut,
+    FiscalYearCreate,
+    FiscalYearDetailOut,
+    FiscalYearOut,
     LegalEntityCreate,
     LegalEntityOut,
     LegalEntityPatch,
+    PeriodStatusOut,
+    PeriodStatusPatch,
+    PostingCheckOut,
     RateLookupOut,
 )
 
@@ -137,4 +146,152 @@ def patch_legal_entity(
         services.update_legal_entity(
             session, code, body.name, body.country_code, body.is_active, **kwargs
         )
+    )
+
+
+# --- Fiscal calendar ------------------------------------------------------
+
+def _year_out(y) -> FiscalYearOut:
+    return FiscalYearOut(
+        calendar=y.calendar.code, name=y.name, start_date=y.start_date, end_date=y.end_date
+    )
+
+
+def _year_detail(y) -> FiscalYearDetailOut:
+    return FiscalYearDetailOut(
+        **_year_out(y).model_dump(),
+        periods=[
+            FiscalPeriodOut(
+                number=p.number,
+                name=p.name,
+                period_type=p.period_type,
+                start_date=p.start_date,
+                end_date=p.end_date,
+            )
+            for p in sorted(y.periods, key=lambda p: p.number)
+        ],
+    )
+
+
+def _status_out(s) -> PeriodStatusOut:
+    p = s.period
+    return PeriodStatusOut(
+        legal_entity=s.legal_entity.code,
+        calendar=p.year.calendar.code,
+        year=p.year.name,
+        period_number=p.number,
+        period_name=p.name,
+        period_type=p.period_type,
+        start_date=p.start_date,
+        end_date=p.end_date,
+        status=s.status,
+    )
+
+
+@router.post(
+    "/fiscal-calendars",
+    response_model=FiscalCalendarOut,
+    status_code=201,
+    tags=["fiscal-calendars"],
+)
+def create_fiscal_calendar(body: FiscalCalendarCreate, session: Session = Depends(get_session)):
+    return services.create_fiscal_calendar(session, body.code, body.name)
+
+
+@router.get(
+    "/fiscal-calendars", response_model=list[FiscalCalendarOut], tags=["fiscal-calendars"]
+)
+def list_fiscal_calendars(session: Session = Depends(get_session)):
+    return services.list_fiscal_calendars(session)
+
+
+@router.get(
+    "/fiscal-calendars/{code}", response_model=FiscalCalendarOut, tags=["fiscal-calendars"]
+)
+def read_fiscal_calendar(code: str, session: Session = Depends(get_session)):
+    return services.read_fiscal_calendar(session, code)
+
+
+@router.post(
+    "/fiscal-calendars/{code}/years",
+    response_model=FiscalYearDetailOut,
+    status_code=201,
+    tags=["fiscal-calendars"],
+)
+def create_fiscal_year(
+    code: str, body: FiscalYearCreate, session: Session = Depends(get_session)
+):
+    return _year_detail(
+        services.create_fiscal_year(
+            session, code, body.start_date, body.name, body.initial_status
+        )
+    )
+
+
+@router.get(
+    "/fiscal-calendars/{code}/years",
+    response_model=list[FiscalYearOut],
+    tags=["fiscal-calendars"],
+)
+def list_fiscal_years(code: str, session: Session = Depends(get_session)):
+    return [_year_out(y) for y in services.list_fiscal_years(session, code)]
+
+
+@router.get(
+    "/fiscal-calendars/{code}/years/{name}",
+    response_model=FiscalYearDetailOut,
+    tags=["fiscal-calendars"],
+)
+def read_fiscal_year(code: str, name: str, session: Session = Depends(get_session)):
+    return _year_detail(services.read_fiscal_year(session, code, name))
+
+
+@router.get(
+    "/legal-entities/{code}/period-statuses",
+    response_model=list[PeriodStatusOut],
+    tags=["fiscal-calendars"],
+)
+def list_period_statuses(
+    code: str,
+    calendar: str | None = None,
+    year: str | None = None,
+    session: Session = Depends(get_session),
+):
+    return [_status_out(s) for s in services.list_period_statuses(session, code, calendar, year)]
+
+
+@router.patch(
+    "/legal-entities/{code}/period-statuses/{calendar}/{year}/{number}",
+    response_model=PeriodStatusOut,
+    tags=["fiscal-calendars"],
+)
+def patch_period_status(
+    code: str,
+    calendar: str,
+    year: str,
+    number: int,
+    body: PeriodStatusPatch,
+    session: Session = Depends(get_session),
+):
+    return _status_out(
+        services.set_period_status(session, code, calendar, year, number, body.status)
+    )
+
+
+@router.get(
+    "/legal-entities/{code}/posting-check",
+    response_model=PostingCheckOut,
+    tags=["fiscal-calendars"],
+)
+def posting_check(code: str, on_date: date, session: Session = Depends(get_session)):
+    entity = services.read_legal_entity(session, code)
+    period = services.get_open_period(session, entity.code, on_date)
+    return PostingCheckOut(
+        legal_entity=entity.code,
+        on_date=on_date,
+        calendar=period.year.calendar.code,
+        year=period.year.name,
+        period_number=period.number,
+        period_name=period.name,
+        status="OPEN",
     )
