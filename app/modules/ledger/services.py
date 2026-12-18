@@ -682,6 +682,11 @@ RULES = (
     "DERIVED_FROM_TYPE_MISSION",
 )
 _RULES_WITH_VALUE = ("FIXED", "REQUIRED_EXCLUDING", "DERIVED")
+# ADR-004 : règles sans valeur par défaut, toujours imposées, modifiables à la création.
+_RULES_WITHOUT_DEFAULT = ("FORBIDDEN", "FIXED", "DERIVED", "DERIVED_FROM_TYPE_MISSION")
+_NEVER_EDITABLE = ("FIXED", "DERIVED_FROM_TYPE_MISSION")
+_NEVER_EDITABLE_OR_RESET = ("FIXED", "DERIVED", "DERIVED_FROM_TYPE_MISSION")
+_EDITABLE_AT_CREATION = ("REQUIRED", "OPTIONAL", "REQUIRED_EXCLUDING", "FORBIDDEN")
 _VALUE_RE = re.compile(r"[A-Z0-9_]{1,20}")
 # Fichier de valeurs -> dimension ; colonnes qui ne vont pas dans `attributes`.
 _VALUE_FILES = (
@@ -708,8 +713,11 @@ def _read_dimension(session: Session, code: str) -> FinancialDimension:
     return dim
 
 
-def _unknown_dimension(session: Session, code: str, field: str = "dimension"):
+def _unknown_dimension(session: Session, code: str, field: str = "dimension",
+                       in_url: bool = False):
     dim = _find_dimension(session, code)
+    if dim is None and in_url:
+        raise _not_found(f"Dimension {code} introuvable.", field)
     if dim is None:
         raise _unknown(f"Dimension {code} inconnue.", field)
     return dim
@@ -1024,12 +1032,35 @@ def load_financial_dimensions(
                         errors.append(_invalid(
                             f"{label}exige la règle {DIM_TYPE_MISSION} REQUIRED sur le même "
                             "compte.", "rule"))
-        if errors:
-            raise BusinessRuleViolations(errors)
+        # Paramétrage de l'application (ADR-004) : défaut et modifiabilité conservés au
+        # rechargement ; on contrôle leur compatibilité avec la règle chargée.
+        plan: list[tuple] = []
         for (number, dim_code), (rule, value_obj) in parsed.items():
             account, dim = accounts[number], dims[dim_code]
-            values = dict(rule=rule, value_id=value_obj.id if value_obj else None)
             obj = existing_rules.get((account.id, dim.id))
+            default_id, editable = None, rule in _EDITABLE_AT_CREATION
+            if obj is not None:
+                default_id, editable = obj.default_value_id, obj.is_editable
+                prefix = f"[compte {number} / {dim_code}] "
+                if default_id is not None:
+                    if rule in _RULES_WITHOUT_DEFAULT:
+                        errors.append(_invalid(
+                            f"{prefix}la règle {rule} n'admet pas de valeur par défaut "
+                            f"({obj.default_value.value} est paramétrée).", "rule"))
+                    elif rule == "REQUIRED_EXCLUDING" and default_id == value_obj.id:
+                        errors.append(_invalid(
+                            f"{prefix}la valeur par défaut {obj.default_value.value} est la "
+                            "valeur exclue par la nouvelle règle.", "rule"))
+                if obj.rule != rule and rule in _NEVER_EDITABLE_OR_RESET:
+                    editable = False
+                if rule in _NEVER_EDITABLE:
+                    editable = False
+            plan.append((account, dim, rule, value_obj, default_id, editable, obj))
+        if errors:
+            raise BusinessRuleViolations(errors)
+        for account, dim, rule, value_obj, default_id, editable, obj in plan:
+            values = dict(rule=rule, value_id=value_obj.id if value_obj else None,
+                          default_value_id=default_id, is_editable=editable)
             if obj is None:
                 session.add(AccountDimensionRule(
                     main_account_id=account.id, dimension_id=dim.id, **values))
@@ -1194,6 +1225,15 @@ def _deactivation_blockers(session: Session, obj: DimensionValue) -> list[Busine
     )
     if n_rules:
         reasons.append(f"elle est la cible d'une règle d'axe de {n_rules} compte(s) actif(s)")
+    n_defaults = session.scalar(
+        select(func.count()).select_from(AccountDimensionRule)
+        .join(MainAccount, MainAccount.id == AccountDimensionRule.main_account_id)
+        .where(AccountDimensionRule.default_value_id == obj.id,
+               MainAccount.is_active.is_(True))
+    )
+    if n_defaults:
+        reasons.append(
+            f"elle est la valeur par défaut d'une règle d'axe de {n_defaults} compte(s) actif(s)")
     n_derived = session.scalar(
         select(func.count()).select_from(DimensionValue)
         .where(DimensionValue.derived_value_id == obj.id, DimensionValue.is_active.is_(True))
@@ -1271,13 +1311,19 @@ def set_value_legal_entities(
 
 
 def get_account_rules(
-    session: Session, chart_code: str, account_number: str
+    session: Session, chart_code: str, account_number: str, in_url: bool = False
 ) -> dict[str, AccountDimensionRule]:
-    """Les règles d'axes du compte, par code de dimension, dans l'ordre de la structure."""
-    chart = _find_chart(session, (chart_code or "").strip().upper())
-    if chart is None:
-        raise _unknown(f"Plan de comptes {chart_code} inconnu.", "chart_of_accounts")
-    account = _find_account(session, chart, account_number)
+    """Les règles d'axes du compte, par code de dimension, dans l'ordre de la structure.
+    `in_url` : plan et compte adressés par une URL -> REF-NOT-FOUND (404, ADR-001) ;
+    sinon REF-UNKNOWN (422, appel interne)."""
+    if in_url:
+        account = read_main_account(session, chart_code, account_number)
+        chart = account.chart_of_accounts
+    else:
+        chart = _find_chart(session, (chart_code or "").strip().upper())
+        if chart is None:
+            raise _unknown(f"Plan de comptes {chart_code} inconnu.", "chart_of_accounts")
+        account = _find_account(session, chart, account_number)
     if account is None:
         raise _unknown(f"Compte {account_number} inconnu dans le plan {chart.code}.",
                        "account_number")
@@ -1288,6 +1334,80 @@ def get_account_rules(
         .order_by(FinancialDimension.display_order)
     )
     return {r.dimension.code: r for r in rules}
+
+
+_UNSET = object()
+
+
+def update_dimension_rule(
+    session: Session,
+    chart_code: str,
+    account_number: str,
+    dimension_code: str,
+    default_value: object = _UNSET,
+    is_editable: bool | None = None,
+    other_fields: Iterable[str] = (),
+    in_url: bool = False,
+) -> AccountDimensionRule:
+    """Paramètre la valeur par défaut et/ou le caractère modifiable d'une règle d'axe
+    (ADR-004). `default_value` : code, ou None pour retirer ; `_UNSET` = inchangé. Toutes les
+    violations sont renvoyées ensemble ; rien n'est modifié si l'une d'elles est levée."""
+    rules = get_account_rules(session, chart_code, account_number, in_url=in_url)
+    dim = _unknown_dimension(session, dimension_code, in_url=in_url)
+    obj = rules.get(dim.code)
+    if obj is None:
+        raise (_not_found if in_url else _unknown)(
+            f"Aucune règle pour le compte {account_number} / {dim.code}.", "dimension")
+    violations = [
+        _invalid(f"Le champ {f} n'est pas modifiable.", f) for f in sorted(set(other_fields))
+    ]
+    if default_value is _UNSET and is_editable is None and not violations:
+        raise _invalid("Aucun champ à modifier (default_value ou is_editable attendu).")
+    new_default = obj.default_value
+    set_default = default_value is not _UNSET
+    if set_default:
+        if default_value is None:
+            new_default = None
+        else:
+            code = str(default_value).strip().upper()
+            new_default = _find_value(session, dim, code)
+            if new_default is None:
+                violations.append(_unknown(
+                    f"Valeur {default_value} inconnue dans la dimension {dim.code}.",
+                    "default_value"))
+                new_default = obj.default_value
+                set_default = False
+            else:
+                if obj.rule in _RULES_WITHOUT_DEFAULT:
+                    violations.append(_invalid(
+                        f"La règle {obj.rule} n'admet pas de valeur par défaut.",
+                        "default_value"))
+                if not new_default.is_active:
+                    violations.append(_invalid(
+                        f"La valeur {new_default.value} est inactive.", "default_value"))
+                if new_default.is_header:
+                    violations.append(_invalid(
+                        f"La valeur {new_default.value} est une valeur d'en-tête.",
+                        "default_value"))
+                if obj.rule == "REQUIRED_EXCLUDING" and obj.value_id == new_default.id:
+                    violations.append(_invalid(
+                        f"La valeur {new_default.value} est la valeur exclue par la règle.",
+                        "default_value"))
+    if is_editable is not None and is_editable and obj.rule in _NEVER_EDITABLE:
+        violations.append(_invalid(
+            f"La règle {obj.rule} est toujours imposée : is_editable ne peut pas être vrai.",
+            "is_editable"))
+    if is_editable and obj.rule == "FORBIDDEN":
+        violations.append(_invalid(
+            "La règle FORBIDDEN n'a pas de saisie possible : is_editable est sans objet.",
+            "is_editable"))
+    _raise(violations)
+    if set_default:
+        obj.default_value = new_default
+    if is_editable is not None:
+        obj.is_editable = is_editable
+    session.flush()
+    return obj
 
 
 def list_chart_rules(

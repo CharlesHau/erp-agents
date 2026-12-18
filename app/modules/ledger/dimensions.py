@@ -23,6 +23,7 @@ from app.modules.ledger.models import (
     FinancialDimension,
     Ledger,
     MainAccount,
+    ReportingNature,
 )
 
 ENTERED = "ENTERED"
@@ -138,6 +139,8 @@ def resolve_combination(
     wanted: list = [and_(DimensionValue.dimension_id == by_upper[c.upper()].id,
                          DimensionValue.value == v) for c, v in entered.items()]
     target_ids = {r.value_id for r in rules.values() if r.value_id is not None}
+    default_ids = {r.default_value_id for r in rules.values() if r.default_value_id is not None}
+    target_ids |= default_ids
     if target_ids:
         wanted.append(DimensionValue.id.in_(target_ids))
     loaded = list(session.scalars(select(DimensionValue).where(or_(*wanted)))) if wanted else []
@@ -157,10 +160,69 @@ def resolve_combination(
         else:
             known[code] = obj
 
+    # Entités autorisées des valeurs par défaut des comptes (une requête, ADR-004 décision 3).
+    default_links: dict = {}
+    if default_ids:
+        for vid, eid in session.execute(
+            select(DimensionValueLegalEntity.dimension_value_id,
+                   DimensionValueLegalEntity.legal_entity_id).where(
+                DimensionValueLegalEntity.dimension_value_id.in_(default_ids))):
+            default_links.setdefault(vid, set()).add(eid)
+
     retained: dict[str, tuple[DimensionValue, str]] = {}
+
+    def _account_default(rule: AccountDimensionRule | None) -> DimensionValue | None:
+        """Valeur par défaut du compte, ou None si absente, inactive ou non autorisée pour
+        l'entité (elle est alors ignorée, sans erreur)."""
+        if rule is None or rule.default_value_id is None:
+            return None
+        dv = by_vid.get(rule.default_value_id)
+        if dv is None or not dv.is_active or dv.is_header:
+            return None
+        allowed = default_links.get(dv.id)
+        if allowed and entity.id not in allowed:
+            return None
+        return dv
 
     def _name(v: DimensionValue) -> str:
         return v.value
+
+    def _nature_allowed(value: DimensionValue) -> bool:
+        """Nature saisie sur un compte à nature modifiable (ADR-004 décision 4). Ajoute la
+        violation RG-14 et renvoie False si refusée. Les en-têtes sont laissés à RG-16."""
+        if value.is_header:
+            return True
+        own = account.reporting_nature
+        entered_nat = session.scalar(
+            select(ReportingNature).where(ReportingNature.code == value.value))
+        if own is None or entered_nat is None:
+            # Prudence (contre-revue T-013, réserve 2) : sans nature de référence, aucune
+            # autre nature ne peut être vérifiée, donc aucune n'est acceptée.
+            violations.append(_violation(
+                "RG-14",
+                f"Compte {acc} : la nature {value.value} ne peut pas être contrôlée "
+                "(nature du compte ou nature saisie introuvable dans les natures de reporting).",
+                "NatureReporting"))
+            return False
+        group = own.parent.code if own.parent is not None else own.code
+        scope = (f"regroupement {own.parent.code}" if own.parent is not None
+                 else f"nature {own.code} uniquement")
+        head = f"Compte {acc} : la nature {value.value} saisie "
+        tail = f"(nature du compte {own.code}, {scope})."
+        if account.is_statistical != entered_nat.excluded_from_financial_statements:
+            why = ("n'est pas une nature exclue des états financiers, exigée sur un compte "
+                   "statistique" if account.is_statistical else
+                   "est exclue des états financiers, interdite sur un compte non statistique")
+            violations.append(_violation("RG-14", f"{head}{why} {tail}", "NatureReporting"))
+            return False
+        entered_group = entered_nat.parent.code if entered_nat.parent is not None \
+            else entered_nat.code
+        if entered_group != group:
+            violations.append(_violation(
+                "RG-14", f"{head}n'appartient pas au regroupement attendu {tail}",
+                "NatureReporting"))
+            return False
+        return True
 
     def process(dim: FinancialDimension, expected_ls: DimensionValue | None = None,
                 skip_missing: bool = False) -> None:
@@ -198,16 +260,33 @@ def resolve_combination(
             retained[code] = (expected_ls, ENTERED if value is not None else DERIVED)
             return
 
+        auto = _account_default(rule)
+        imposed = auto is not None and not rule.is_editable
+
+        def check_imposed() -> bool:
+            """Valeur saisie différente d'un défaut imposé : RG-11."""
+            if imposed and value is not None and value.id != auto.id:
+                add("RG-11", f"Compte {acc} : la dimension {code} est imposée à {_name(auto)}, "
+                    f"la valeur {_name(value)} est refusée.")
+                return False
+            return True
+
         if kind == "FORBIDDEN":
             if value is not None:
                 add("RG-11", f"Compte {acc} : la dimension {code} est interdite "
                     f"(valeur {_name(value)} saisie).")
         elif kind == "OPTIONAL":
             if value is not None:
-                retained[code] = (value, ENTERED)
+                if check_imposed():
+                    retained[code] = (value, ENTERED)
+            elif auto is not None:
+                retained[code] = (auto, DEFAULT)
         elif kind == "REQUIRED" or kind == "DERIVED_FROM_TYPE_MISSION":
             if value is not None:
-                retained[code] = (value, ENTERED)
+                if check_imposed():
+                    retained[code] = (value, ENTERED)
+            elif auto is not None:
+                retained[code] = (auto, DEFAULT)
             elif skip_missing:
                 return
             elif kind == "REQUIRED" and dim.id in defaults:
@@ -224,18 +303,25 @@ def resolve_combination(
                     f"la valeur {_name(value)} est refusée.")
         elif kind == "REQUIRED_EXCLUDING":
             if value is None:
-                add("RG-11", f"Compte {acc} : la dimension {code} est obligatoire "
-                    f"(valeur {_name(target)} exclue).")
+                if auto is not None:
+                    retained[code] = (auto, DEFAULT)
+                else:
+                    add("RG-11", f"Compte {acc} : la dimension {code} est obligatoire "
+                        f"(valeur {_name(target)} exclue).")
             elif value.id == target.id:
                 add("RG-11", f"Compte {acc} : la valeur {_name(value)} de la dimension {code} "
                     "est exclue.")
-            else:
+            elif check_imposed():
                 retained[code] = (value, ENTERED)
         elif kind == "DERIVED":
             if value is None:
                 retained[code] = (target, DERIVED)
             elif value.id == target.id:
                 retained[code] = (value, ENTERED)
+            elif rule.is_editable:
+                # Nature modifiable : même regroupement que la nature du compte (RG-14).
+                if _nature_allowed(value):
+                    retained[code] = (value, ENTERED)
             else:
                 add("RG-14", f"Compte {acc} : la dimension {code} est dérivée du compte "
                     f"({_name(target)}) ; la valeur {_name(value)} saisie la contredit.")

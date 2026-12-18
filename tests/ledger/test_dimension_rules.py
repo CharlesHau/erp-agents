@@ -264,7 +264,7 @@ def test_check_valid_combination_accepted(db_session, loaded_dimensions):
     vid = _value_id(db_session, "LigneService", "CO")
     with db_session.begin_nested():
         db_session.execute(
-            text("update account_dimension_rule set rule='FIXED', value_id=:v where id=:i"),
+            text("update account_dimension_rule set rule='FIXED', value_id=:v, is_editable=false where id=:i"),
             {"v": vid, "i": rid})
 
 

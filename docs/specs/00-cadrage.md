@@ -212,7 +212,7 @@ Ces règles sont **non négociables** : chacune doit être couverte par au moins
 |---|---|---|
 | RG-11 | Chaque ligne respecte les **règles d'axes de son compte** : `REQUIRED` → valeur présente ; `FORBIDDEN` → aucune valeur ; `OPTIONAL` → présente ou non ; `FIXED` → valeur imposée par le système ; `REQUIRED_EXCLUDING` → valeur présente et différente de la valeur exclue. Une seule valeur par dimension. | CTL-01 |
 | RG-13 | **Restriction par entité** : une valeur de dimension n'est utilisable dans une entité que si elle y est autorisée (`dimension_value_legal_entity`, sans ligne = toutes les entités). Exemples avec le paramétrage initial : agence PAR interdite dans BE01 ; Interco FR01 interdit dans FR01 tant que le paramétrage ne l'autorise pas. | CTL-01 |
-| RG-14 | **Dimensions dérivées** : la NatureReporting est toujours celle du compte ; la LigneService est celle du TypeMission quand un type de mission est saisi. Ces valeurs sont **calculées par le système** ; une valeur saisie qui les contredit est **rejetée** (pas d'écrasement silencieux). | CTL-01 |
+| RG-14 | **Dimensions dérivées** : la NatureReporting est **remplie automatiquement** avec celle du compte dès la saisie du compte ; la LigneService est celle du TypeMission dès qu'un type de mission est saisi. Une valeur saisie qui contredit la valeur dérivée est **rejetée** (pas d'écrasement silencieux), sauf si le paramétrage du compte rend la nature **modifiable** (ADR-004) — la nature saisie doit alors appartenir au **même regroupement** que celle du compte, et une nature HE n'est admise que sur un compte statistique (et inversement) ; la LigneService dérivée n'est jamais modifiable. | CTL-01, CTL-10 |
 | RG-15 | **Interco** : quand l'axe est requis et non saisi, il prend la valeur par défaut `999` (hors groupe). | |
 | RG-16 | Seules les valeurs **actives** et **non en-tête** sont imputables (une nature en-tête comme CA00 ne l'est jamais). | |
 | RG-17 | Les lignes sur un compte `requires_reversal_date` portent une **date d'extourne** obligatoire, postérieure à la date comptable. | CTL-05 |
@@ -338,6 +338,7 @@ T-012 peut être menée en parallèle de T-008 une fois T-006 terminée ; elle s
 | D-09 | Ledger obligatoire pour comptabiliser ; plan de comptes et calendrier immuables (ADR-003). Saisie manuelle paramétrable compte par compte ; un compte bloqué n'est mouvementé que par un module auxiliaire (RG-04). |
 | D-10 | « O≠AT » (spec 01 §6.1) = ligne de service dérivée du type de mission ; la ligne de service AT reste une valeur de secours, jamais dérivée d'un type de mission. Une entité créée après le chargement des dimensions n'a qu'Interco 999 tant qu'on ne lui crée pas ses valeurs. |
 | D-11 | Le moteur de combinaisons ne corrige jamais une saisie en silence. Dès que le compte est saisi, la nature de reporting est remplie automatiquement ; la ligne de service découle du type de mission dès qu'il est saisi. Le paramétrage par compte d'une valeur par défaut modifiable ou imposée viendra avec T-013. |
+| D-12 | Valeurs par défaut et caractère modifiable paramétrables par compte et par dimension (ADR-004, 19/12/2026). Une nature de reporting rendue modifiable n'accepte que les natures du même regroupement ; limite acceptée : CA00 regroupe produits et charges. |
 
 ### 10.2 Ouvertes
 

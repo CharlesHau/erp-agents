@@ -144,6 +144,18 @@ class DimensionRuleOut(BaseModel):
     dimension: str
     rule: str
     value: str | None
+    default_value: str | None
+    is_editable: bool
+
+
+class DimensionRulePatch(BaseModel):
+    """default_value (code, ou null pour retirer) et is_editable ; tout autre champ (dont
+    `rule`) est conservé dans `model_extra` et refusé en REF-INVALID."""
+
+    model_config = ConfigDict(extra="allow")
+
+    default_value: str | None = None
+    is_editable: bool | None = None
 
 
 class DimensionCombinationIn(BaseModel):

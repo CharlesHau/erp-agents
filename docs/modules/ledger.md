@@ -1,6 +1,6 @@
 # Module Grand livre (`ledger`)
 
-État au 18/12/2026, à l'issue de T-007 (en revue : structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`.
+État au 18/12/2026, à l'issue de T-013 (en revue : structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
 
 Périmètre général des règles de gestion : `docs/specs/00-cadrage.md` (§5). Contenu du référentiel (plan de comptes, natures, indicateurs de contrôle) : `docs/specs/01-plan-de-comptes-et-dimensions.md`. Conventions d'erreurs : ADR-001. Rattachement de l'entité au plan de comptes et au calendrier : ADR-003. Statut des périodes : `docs/modules/foundation.md`.
 
@@ -101,7 +101,7 @@ Les écritures sont analysées selon six dimensions. Le paramétrage (dimensions
 - **NatureReporting** : les valeurs sont synchronisées depuis les natures de reporting (même code, même libellé). Elles ne se créent ni ne se modifient par l'API.
 - **Interco** : toute valeur autre que `999` doit correspondre à une entité juridique existante.
 - Par l'API, on peut modifier le libellé, l'activation et les attributs. Le code ne se modifie pas.
-- **Désactivation refusée** (`REF-INVALID`) si la valeur est indispensable au paramétrage : valeur par défaut de sa dimension, cible d'une règle d'axe d'un compte actif, ou valeur dérivée d'une valeur active. Le message indique la raison.
+- **Désactivation refusée** (`REF-INVALID`) si la valeur est indispensable au paramétrage : valeur par défaut de sa dimension, cible ou valeur par défaut d'une règle d'axe d'un compte actif, ou valeur dérivée d'une valeur active. Le message indique la raison. Une fois le défaut retiré, la valeur peut être désactivée.
 
 ### Entités autorisées
 
@@ -129,7 +129,7 @@ Chaque compte principal porte **une règle par dimension** : 168 comptes × 6 di
 
 Contrôles appliqués au chargement (rien n'est écrit en cas d'erreur) : règle manquante, règle en double, valeur absente de sa dimension, nature du compte différente de la valeur `DERIVED`, compte sans nature dont la règle NatureReporting n'est pas `FORBIDDEN`, `DERIVED_FROM_TYPE_MISSION` mal placé ou sans TypeMission `REQUIRED`.
 
-Les règles sont **en lecture seule** par l'API : elles sont pilotées par la spec 01, comme la nature d'un compte.
+La règle elle-même (`rule`) est **en lecture seule** par l'API : elle est pilotée par la spec 01, comme la nature d'un compte. Seuls la valeur par défaut et le caractère modifiable se paramétrent (voir « Valeurs par défaut et caractère modifiable »).
 
 ### Chargement et rechargement
 
@@ -174,7 +174,7 @@ Algorithme appliqué pour chaque dimension dans l'ordre de la structure, selon l
 | `FORBIDDEN` | rien | `RG-11` |
 | `FIXED` | valeur fixée par le système | identique à la valeur fixée : acceptée ; différente : `RG-11` |
 | `REQUIRED_EXCLUDING` | `RG-11` | égale à la valeur exclue : `RG-11` ; sinon acceptée |
-| `DERIVED` (NatureReporting) | nature du compte | identique : acceptée ; différente : **`RG-14`** |
+| `DERIVED` (NatureReporting) | nature du compte | identique : acceptée ; différente : **`RG-14`**, sauf si la nature est rendue modifiable (voir ci-dessous) |
 | `DERIVED_FROM_TYPE_MISSION` (LigneService) | ligne de service du type de mission | identique : acceptée ; différente : **`RG-14`** |
 
 - **Dérivation de la ligne de service étendue** : dès qu'un type de mission est retenu, la ligne de service est celle du type de mission, **quelle que soit la règle LigneService du compte** (facultative, obligatoire…). Absente, elle est remplie par le système ; saisie différente, c'est `RG-14`. La ligne de service n'est donc jamais contrôlée avant le type de mission.
@@ -190,7 +190,7 @@ Chaque valeur retenue indique son origine :
 | Provenance | Sens |
 |---|---|
 | `ENTERED` | saisie par l'appelant |
-| `DEFAULT` | valeur par défaut de la dimension (Interco `999`) |
+| `DEFAULT` | valeur par défaut du compte (paramétrée), ou valeur par défaut de la dimension (Interco `999`) |
 | `FIXED` | valeur imposée par la règle d'axe |
 | `DERIVED` | déduite du compte (nature) ou du type de mission (ligne de service) |
 
@@ -203,6 +203,89 @@ Chaque valeur retenue indique son origine :
 - Une modification du paramétrage n'entraîne pas de revalidation des combinaisons existantes : leur validité est recontrôlée au prochain usage.
 
 Routes : voir « Routes API ». Le contrat détaillé (entrée, réponse, erreurs) est dans la fiche T-007.
+
+### Valeurs par défaut et caractère modifiable
+
+Chaque règle d'axe porte, en plus de sa règle (spec 01), une **valeur par défaut du compte** (`default_value`, saisie automatiquement) et un indicateur **modifiable** (`is_editable`). Ce paramétrage appartient à l'application, comme la saisie manuelle : il ne vient pas du référentiel (décision 5 d'ADR-004). Au chargement initial, aucune valeur par défaut n'est paramétrée (`null`).
+
+Ce qui est paramétrable selon la règle (ADR-004, décision 2) :
+
+| Règle (spec 01) | Valeur automatique | `default_value_id` | `is_editable` | Valeur initiale au chargement |
+|---|---|---|---|---|
+| `REQUIRED`, `OPTIONAL` | la valeur par défaut du compte, si elle est paramétrée | paramétrable | paramétrable | aucune valeur, modifiable |
+| `REQUIRED_EXCLUDING` | idem (≠ valeur exclue) | paramétrable | paramétrable | aucune valeur, modifiable |
+| `DERIVED` (nature de reporting) | la nature du compte | non (c'est la nature du compte) | **paramétrable** | **imposée** (comportement actuel) |
+| `FIXED` | la valeur fixée | non | toujours imposée | imposée |
+| `DERIVED_FROM_TYPE_MISSION` | la ligne de service du type de mission | non | toujours imposée | imposée |
+| `FORBIDDEN` | aucune | interdit | sans objet | — |
+
+Contraintes en base (migration `0008_rule_defaults`) : pas de valeur par défaut pour `FORBIDDEN`, `FIXED`, `DERIVED` et `DERIVED_FROM_TYPE_MISSION` ; `is_editable` faux pour `FIXED` et `DERIVED_FROM_TYPE_MISSION`.
+
+#### Ordre de détermination d'une valeur
+
+Pour chaque dimension, dans l'ordre de la structure (ADR-004, décision 3) :
+
+1. **Valeur saisie** : acceptée si elle est identique à la valeur automatique. Si elle est différente, elle n'est acceptée que si l'axe est modifiable ; sinon `RG-14` (dérivée) ou `RG-11` (fixée ou défaut imposé).
+2. Sinon **valeur automatique du compte** (défaut paramétré, nature, valeur fixée, ligne de service dérivée). Provenance `DEFAULT`, `DERIVED` ou `FIXED`.
+3. Sinon **valeur par défaut de la dimension**, si l'axe est obligatoire (Interco `999`, RG-15).
+4. Sinon `RG-11`, si l'axe est obligatoire.
+
+Une valeur par défaut **non autorisée pour l'entité** (RG-13, par exemple l'agence `SIEGE` pour BE01) ou **inactive** est **ignorée** pour cette entité : on passe à l'étape suivante, sans erreur à elle seule. L'utilisateur saisit alors une valeur de son entité, contrôlée comme toute saisie. Un défaut imposé ne s'impose donc qu'aux entités pour lesquelles il est utilisable.
+
+#### Nature de reporting modifiable
+
+Si `is_editable` est vrai sur la nature de reporting d'un compte, la nature du compte reste proposée par défaut, et l'utilisateur peut saisir une autre nature **de détail, active, du même regroupement** (même en-tête) : par exemple FI10 à FI25 pour 606100 (FI11), jamais une nature de chiffre d'affaires ni de dotations. Règles complémentaires :
+
+- une nature sans en-tête (PR08, PR09, PR16) n'admet qu'elle-même ;
+- une nature exclue des états financiers (HE) n'est jamais acceptée sur un compte non statistique, et un compte statistique n'accepte qu'une nature HE (CTL-10, RG-18) ;
+- une nature hors regroupement saisie sans être modifiable reste refusée (`RG-14`).
+
+Ainsi, rendre la nature modifiable ne change jamais la rubrique du compte de résultat de gestion (1 à 7) dans laquelle tombe le montant.
+
+#### Chargement et rechargement
+
+- À la création d'une règle, les valeurs initiales du tableau ci-dessus s'appliquent.
+- Au **rechargement**, `default_value_id` et `is_editable` sont **conservés**.
+- Si le rechargement rend le paramétrage incohérent (contrainte ci-dessus violée, ou défaut égal à la nouvelle valeur exclue), le chargement échoue en `REF-INVALID`, avec le préfixe `[compte XXXXXX / Dimension]` pour chaque cas, et **rien n'est écrit**.
+- Un changement de règle compatible (par exemple `OPTIONAL` vers `REQUIRED`) garde le paramétrage. Un passage à `FIXED`, `DERIVED` ou `DERIVED_FROM_TYPE_MISSION` sans défaut paramétré remet `is_editable` à faux.
+
+#### Route de paramétrage
+
+Route vérifiée dans `app/modules/ledger/api.py` :
+
+`PATCH /charts-of-accounts/{code}/main-accounts/{number}/dimension-rules/{dimension}`
+
+Corps (tous les champs sont facultatifs, mais au moins un est requis) :
+
+- `default_value` : code de valeur, ou `null` pour retirer le défaut ;
+- `is_editable` : booléen.
+
+Tout autre champ, dont `rule`, est refusé en 422. Réponse : la règle complète (200).
+
+Contrôles (`REF-INVALID` 422 sauf mention) :
+
+- `default_value` : de la dimension de la règle (sinon `REF-UNKNOWN`), active, non en-tête ; interdit pour `FORBIDDEN`, `FIXED`, `DERIVED`, `DERIVED_FROM_TYPE_MISSION` ; différent de la valeur exclue pour `REQUIRED_EXCLUDING` ;
+- `is_editable` : refusé pour `FIXED` et `DERIVED_FROM_TYPE_MISSION` (toujours imposés) ;
+- PATCH sans champ : refusé.
+- Compte, plan ou dimension inconnus dans l'URL : 404 (`REF-NOT-FOUND`).
+
+Exemple : défaut agence `SIEGE` sur le compte 616000 (règle `REQUIRED`, donc modifiable par défaut) :
+
+```
+PATCH /charts-of-accounts/PCG-CABINET/main-accounts/616000/dimension-rules/Agence
+{"default_value": "SIEGE"}
+```
+
+Réponse (200) :
+
+```json
+{"chart_of_accounts": "PCG-CABINET", "account_number": "616000", "dimension": "Agence",
+ "rule": "REQUIRED", "value": null, "default_value": "SIEGE", "is_editable": true}
+```
+
+Effet : sur FR01, l'agence est `SIEGE` (provenance `DEFAULT`) si l'utilisateur n'en saisit pas. Sur BE01, `SIEGE` n'est pas autorisée : le défaut est ignoré et une agence de BE01 doit être saisie.
+
+La lecture est disponible par `GET .../dimension-rules` (liste des règles du compte) et `GET .../dimension-rules/{dimension}` (une règle). Les deux renvoient `default_value` et `is_editable`.
 
 ## Règles appliquées
 
@@ -239,6 +322,8 @@ Les comptes et plans sont identifiés par leur code métier ; les natures par le
 | PATCH | `/financial-dimensions/{code}/values/{value}` | Modifie `name`, `is_active`, `attributes` ; tout autre champ est refusé (`REF-INVALID`) | 200 |
 | PUT | `/financial-dimensions/{code}/values/{value}/legal-entities` | Remplace la liste des entités autorisées (`[]` = toutes) | 200 |
 | GET | `/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules` | Les 6 règles du compte, dans l'ordre de la structure | 200 |
+| GET | `/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules/{dimension}` | Une règle du compte, avec `default_value` et `is_editable` | 200 |
+| PATCH | `/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules/{dimension}` | Modifie `default_value` (code ou `null`) et/ou `is_editable` ; tout autre champ refusé. Détail et contrôles : « Valeurs par défaut et caractère modifiable » | 200 |
 | GET | `/charts-of-accounts/{code}/dimension-rules?dimension=&rule=` | Règles du plan filtrées (ex. `dimension=NatureFlux&rule=REQUIRED`) | 200 |
 | POST | `/legal-entities/{code}/dimension-combinations` | Corps `{"account": "706100", "dimensions": {"Agence": "PAR", ...}}` : valide la combinaison pour l'entité et l'enregistre. `?dry_run=true` valide sans enregistrer. Réponse : `display_value`, `account`, `dimensions` (dimension, valeur, provenance). Erreurs : 422 avec toutes les violations. Entité de l'URL absente : `REF-NOT-FOUND` (404) | 201 si créée, 200 si existante ou `dry_run` |
 | GET | `/charts-of-accounts/{code}/dimension-combinations/{display_value}` | Lit une combinaison enregistrée du plan (valeurs par dimension, sans provenance). Absente : `REF-NOT-FOUND` (404) | 200 |
@@ -252,13 +337,16 @@ Notes :
 
 - Lignes de journal et origine des écritures : saisie manuelle, contrôle RG-04 selon l'origine, entité active à la validation (T-009 / T-010).
 - Désactivation ou suppression de combinaisons : non prévues, les combinaisons sont immuables.
-- Modification des règles d'axes par l'API ; création de dimension.
+- Modification de la règle d'axe elle-même (`rule`) par l'API ; création de dimension. Valeurs par défaut et caractère modifiable : voir ci-dessus.
+- Valeurs par défaut par entité ou par utilisateur, et valeurs issues des auxiliaires (client, mission) : lots ultérieurs (ADR-004).
+- Traçabilité des changements de paramétrage (défauts, modifiabilité).
 - Suppression de comptes ou de natures ; modification de la nature, du type ou des indicateurs de contrôle par l'API.
 - Ledgers et calendriers de démonstration (T-012).
 - Contrôle des écritures et immuabilité des comptes mouvementés (T-010).
 
 ## Historique
 
+- T-013 (18/12/2026) : valeur par défaut et caractère modifiable par règle d'axe (`default_value_id`, `is_editable`, migration 0008), route PATCH des règles, ordre de détermination revu, nature de reporting modifiable dans son regroupement, blocage de désactivation d'un défaut. Structurante : en revue, en attente de validation (ADR-004 à valider).
 - T-007 (18/12/2026) : combinaisons de dimensions (`dimension_combination`, migration 0007), résolution avec règles d'axes, dérivations, valeur par défaut, entités autorisées et erreurs groupées ; routes des combinaisons ; triggers d'immuabilité. Structurante : en revue, en attente de validation.
 - T-006 (18/12/2026) : dimensions financières, valeurs, entités autorisées, règles d'axes (1 008), chargement `load_financial_dimensions`, routes dimensions. Structurante : en revue, en attente de validation.
 - T-005 (18/12/2026) : plan de comptes, natures de reporting, comptes principaux, ledger (paramètres comptables de l'entité), chargement du référentiel. Structurante : en attente de validation. Décision : ADR-003.

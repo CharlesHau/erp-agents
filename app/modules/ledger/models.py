@@ -251,6 +251,19 @@ class AccountDimensionRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "OR (rule NOT IN ('FIXED', 'REQUIRED_EXCLUDING', 'DERIVED') AND value_id IS NULL)",
             name="value_by_rule",
         ),
+        # ADR-004 : valeur par defaut et modifiabilite, parametrables par compte.
+        CheckConstraint(
+            "default_value_id IS NULL OR rule IN ('REQUIRED', 'OPTIONAL', 'REQUIRED_EXCLUDING')",
+            name="default_by_rule",
+        ),
+        CheckConstraint(
+            "NOT (is_editable AND rule IN ('FIXED', 'DERIVED_FROM_TYPE_MISSION'))",
+            name="editable_by_rule",
+        ),
+        CheckConstraint(
+            "NOT (rule = 'REQUIRED_EXCLUDING' AND default_value_id = value_id)",
+            name="default_not_excluded",
+        ),
     )
 
     main_account_id: Mapped[uuid.UUID] = mapped_column(
@@ -264,9 +277,16 @@ class AccountDimensionRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("dimension_value.id"), nullable=True, index=True
     )
 
+    default_value_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("dimension_value.id"), nullable=True, index=True
+    )
+    # Pas de defaut Python : le service fixe la valeur selon la regle (ADR-004 decision 2).
+    is_editable: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
     main_account: Mapped[MainAccount] = relationship()
     dimension: Mapped[FinancialDimension] = relationship()
-    value: Mapped[DimensionValue | None] = relationship()
+    value: Mapped[DimensionValue | None] = relationship(foreign_keys=[value_id])
+    default_value: Mapped[DimensionValue | None] = relationship(foreign_keys=[default_value_id])
 
 
 class DimensionCombination(UUIDPrimaryKeyMixin, TimestampMixin, Base):
