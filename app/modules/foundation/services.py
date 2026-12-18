@@ -274,16 +274,7 @@ def create_legal_entity(
     except IntegrityError:
         raise _duplicate(dup_msg) from None
     entity.accounting_currency = currency
-    # ADR-002 decision 4: a new entity cannot post until its periods are opened.
-    period_ids = session.scalars(select(FiscalPeriod.id)).all()
-    if period_ids:
-        session.add_all(
-            LedgerPeriodStatus(
-                legal_entity_id=entity.id, fiscal_period_id=pid, status="ON_HOLD"
-            )
-            for pid in period_ids
-        )
-        session.flush()
+    # ADR-003 décision 2 : pas de lignes de statut avant la création du ledger.
     return entity
 
 
@@ -504,7 +495,13 @@ def create_fiscal_year(
             ]
             session.add_all(periods)
             session.flush()
-            entity_ids = session.scalars(select(LegalEntity.id)).all()
+            # ADR-003 : seules les entités dont le ledger utilise ce calendrier. Import local
+            # pour que foundation ne dépende pas de ledger au chargement du module.
+            from app.modules.ledger.models import Ledger
+
+            entity_ids = session.scalars(
+                select(Ledger.legal_entity_id).where(Ledger.fiscal_calendar_id == cal.id)
+            ).all()
             session.add_all(
                 LedgerPeriodStatus(
                     legal_entity_id=eid, fiscal_period_id=p.id, status=status
@@ -517,6 +514,28 @@ def create_fiscal_year(
     year.calendar = cal
     year.periods = periods
     return year
+
+
+def create_period_statuses(
+    session: Session, legal_entity_id, fiscal_calendar_id, status: str
+) -> int:
+    """Lignes de statut de l'entité pour toutes les périodes du calendrier (ADR-003).
+
+    Appelée par le service de création du ledger (ledger -> foundation) ; le calendrier est
+    reçu en paramètre, foundation n'a donc pas besoin de connaître ledger.
+    """
+    status = _normalize_status(status)
+    period_ids = session.scalars(
+        select(FiscalPeriod.id)
+        .join(FiscalYear, FiscalPeriod.fiscal_year_id == FiscalYear.id)
+        .where(FiscalYear.fiscal_calendar_id == fiscal_calendar_id)
+    ).all()
+    session.add_all(
+        LedgerPeriodStatus(legal_entity_id=legal_entity_id, fiscal_period_id=pid, status=status)
+        for pid in period_ids
+    )
+    session.flush()
+    return len(period_ids)
 
 
 def list_fiscal_years(session: Session, calendar_code: str) -> list[FiscalYear]:
@@ -600,12 +619,25 @@ def set_period_status(
 def get_open_period(session: Session, entity_code: str, accounting_date: date) -> FiscalPeriod:
     """RG-03 / RG-12: the OPERATING period containing the date, which must be OPEN."""
     entity = get_legal_entity(session, entity_code)
+    from app.modules.ledger.models import Ledger  # import local : évite la dépendance circulaire
+
+    calendar_id = session.scalar(
+        select(Ledger.fiscal_calendar_id).where(Ledger.legal_entity_id == entity.id)
+    )
+    if calendar_id is None:
+        raise BusinessRuleViolation(
+            "RG-03",
+            f"L'entité {entity.code} n'a aucun paramétrage comptable (ledger) : "
+            "comptabilisation impossible.",
+            "legal_entity",
+        )
     rows = session.execute(
         select(LedgerPeriodStatus.status, FiscalPeriod, FiscalYear.name)
         .join(FiscalPeriod, LedgerPeriodStatus.fiscal_period_id == FiscalPeriod.id)
         .join(FiscalYear, FiscalPeriod.fiscal_year_id == FiscalYear.id)
         .where(
             LedgerPeriodStatus.legal_entity_id == entity.id,
+            FiscalYear.fiscal_calendar_id == calendar_id,
             FiscalPeriod.period_type == "OPERATING",
             FiscalPeriod.start_date <= accounting_date,
             FiscalPeriod.end_date >= accounting_date,

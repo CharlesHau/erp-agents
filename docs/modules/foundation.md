@@ -2,7 +2,7 @@
 
 Référentiels partagés par les autres modules. État au 18/12/2026, à l'issue de T-004.
 
-Périmètre général des règles de gestion : voir `docs/specs/00-cadrage.md` (§5). Conventions d'erreurs et d'API des référentiels : `docs/decisions/ADR-001-codes-erreur-et-api-referentiels.md`. Choix de conception du calendrier et des statuts de période : `docs/decisions/ADR-002-calendrier-fiscal-et-statut-des-periodes.md`.
+Périmètre général des règles de gestion : voir `docs/specs/00-cadrage.md` (§5). Conventions d'erreurs et d'API des référentiels : `docs/decisions/ADR-001-codes-erreur-et-api-referentiels.md`. Choix de conception du calendrier et des statuts de période : `docs/decisions/ADR-002-calendrier-fiscal-et-statut-des-periodes.md`, complété par `docs/decisions/ADR-003-ledger-et-rattachement-au-calendrier.md` (rattachement de l'entité à son calendrier par le ledger, module `ledger`).
 
 ## Objets gérés
 
@@ -77,10 +77,11 @@ Chaque entité a **une ligne de statut par période** (une par entité × pério
 | `ON_HOLD` | En attente : la comptabilisation est refusée. |
 | `CLOSED` | Fermée : la comptabilisation est refusée. |
 
-- À la **création d'un exercice**, les lignes sont créées pour toutes les entités existantes, avec le statut initial demandé (`initial_status`, défaut `OPEN`). Exemple : un exercice créé avec `initial_status = CLOSED` pour FR01 et CH01 donne 28 lignes `CLOSED` (2 entités × 14 périodes).
-- À la **création d'une entité**, toutes les périodes existantes reçoivent le statut `ON_HOLD` : une entité nouvelle ne peut rien comptabiliser tant que ses périodes ne sont pas ouvertes explicitement.
+- Une ligne de statut existe pour **chaque entité × chaque période du calendrier de son ledger**, et pour aucune autre. La règle est portée par le module `ledger` (voir `docs/modules/ledger.md`).
+- À la **création d'un exercice**, les lignes sont créées pour les seules entités dont le ledger utilise ce calendrier, avec le statut initial demandé (`initial_status`, défaut `OPEN`). Exemple : un exercice créé avec `initial_status = CLOSED` pour deux entités rattachées à ce calendrier donne 28 lignes `CLOSED` (2 entités × 14 périodes).
+- À la **création du ledger d'une entité**, toutes les périodes du calendrier choisi reçoivent le statut `ON_HOLD` : une entité ne peut rien comptabiliser tant que ses périodes ne sont pas ouvertes explicitement. La création de l'entité elle-même ne crée **aucune** ligne de statut.
 - Le statut se change librement entre `OPEN`, `ON_HOLD` et `CLOSED`. Le statut d'une période est **indépendant d'une entité à l'autre** : fermer une période pour FR01 ne touche pas CH01.
-- Choix de conception et alternatives écartées : ADR-002. Limite connue du MVP : avec plusieurs calendriers, toutes les entités reçoivent des lignes pour chacun d'eux (le rattachement d'une entité à un calendrier arrive avec T-005).
+- Choix de conception et alternatives écartées : ADR-002, puis ADR-003 pour le rattachement au calendrier par le ledger.
 
 ## Règles appliquées
 
@@ -99,7 +100,7 @@ Le taux direct est prioritaire sur l'inverse, même s'il est plus ancien. La dat
 
 `get_open_period(session, entity_code, accounting_date)` (service réutilisable par la validation des écritures, voir ADR-002 décision 5) applique, dans l'ordre :
 
-1. **RG-03** : cherche, parmi les lignes de statut de l'entité, la période `OPERATING` qui contient la date. Aucune trouvée → rejet `RG-03` (422).
+1. **RG-03** : si l'entité n'a pas de ledger, rejet `RG-03` (422) avec le message « aucun paramétrage comptable ». Sinon, cherche parmi les lignes de statut de l'entité, pour le calendrier de son ledger, la période `OPERATING` qui contient la date. Aucune trouvée → rejet `RG-03` (422).
 2. **RG-12** : si la période trouvée a un statut `ON_HOLD` ou `CLOSED` → rejet `RG-12` (422). Le message cite le numéro, le nom, l'exercice et le statut de la période. Seule une période `OPEN` autorise la comptabilisation.
 
 Les périodes `OPENING` et `CLOSING` ne sont pas prises en compte pour cette recherche : le 01/07 et le 30/06 sont rattachés aux périodes mensuelles 1 et 12.
@@ -258,7 +259,7 @@ Le statut est 422. Pour une date hors de tout exercice (ex. `on_date=2030-07-15`
 - Chargement des entités de démonstration (T-012).
 - Modification ou suppression d'un exercice ou d'une période ; exercices de plus ou moins de 12 mois ; découpage autre que mensuel.
 - Restriction de la réouverture d'une période à un rôle de clôture (lot ultérieur).
-- Table `ledger` et rattachement d'une entité à un calendrier (T-005) ; contrôle d'une écriture (T-010).
+- Contrôle d'une écriture (T-010).
 - Chargement des calendriers de démonstration (T-012).
 
 ## Historique
@@ -266,3 +267,4 @@ Le statut est 422. Pour une date hors de tout exercice (ex. `on_date=2030-07-15`
 - T-002 (18/12/2026) : devises, taux de change, recherche du taux applicable, codes d'erreur des référentiels.
 - T-003 (18/12/2026) : entités juridiques (code, pays, devise comptable immuable, activation).
 - T-004 (18/12/2026) : calendrier fiscal, exercices de 12 mois et périodes générés, statut des périodes par entité, contrôle de date comptabilisable (RG-03, RG-12). Structurante : en attente de validation.
+- T-005 (18/12/2026) : statuts de période rattachés au calendrier du ledger de l'entité (ADR-003), entité sans ledger refusée par RG-03. Structurante : en attente de validation.

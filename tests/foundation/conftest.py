@@ -117,11 +117,31 @@ def posting_check(client):
 
 
 @pytest.fixture
-def fr01_fy2026(make_currency, make_entity, make_calendar, make_fiscal_year):
-    """FR01 (EUR) with calendar JUL-JUN and fiscal year 2026-2027, all periods OPEN."""
+def make_ledger(client):
+    """Create the ledger of an entity through the API (ADR-003), creating the chart of
+    accounts on first use. The ledger creation adds ON_HOLD rows for the calendar's periods."""
+
+    def _make(entity, calendar="JUL-JUN", chart="PCG-CABINET"):
+        if client.get(f"/charts-of-accounts/{chart}").status_code == 404:
+            r = client.post("/charts-of-accounts", json={"code": chart, "name": "Plan de test"})
+            assert r.status_code == 201, r.text
+        r = client.put(
+            f"/legal-entities/{entity}/ledger",
+            json={"chart_of_accounts": chart, "fiscal_calendar": calendar},
+        )
+        assert r.status_code in (200, 201), r.text
+        return r.json()
+
+    return _make
+
+
+@pytest.fixture
+def fr01_fy2026(make_currency, make_entity, make_calendar, make_fiscal_year, make_ledger):
+    """FR01 (EUR) with calendar JUL-JUN, its ledger and fiscal year 2026-2027, all periods OPEN."""
     make_currency("EUR", "Euro", 2)
     make_entity("FR01", "France 01", "FR", "EUR")
     assert make_calendar().status_code == 201
+    make_ledger("FR01")
     r = make_fiscal_year()
     assert r.status_code == 201, r.text
     return r.json()
