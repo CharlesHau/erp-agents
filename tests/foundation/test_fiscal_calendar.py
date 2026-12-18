@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+import pytest
 
 from sqlalchemy import func, select
 
@@ -104,29 +105,28 @@ def test_c02_operating_periods_cover_year_from_july(make_calendar, make_fiscal_y
     _assert_exact_cover(make_fiscal_year(start_date="2026-07-01").json())
 
 
-def test_c02_operating_periods_cover_year_from_15th(make_calendar, make_fiscal_year):
+def test_c02_operating_periods_cover_year_from_january(make_calendar, make_fiscal_year):
     make_calendar()
-    body = make_fiscal_year(start_date="2026-07-15").json()
-    assert body["end_date"] == "2027-07-14"
+    body = make_fiscal_year(start_date="2027-01-01").json()
+    assert body["name"] == "2027"  # exercice sur une année civile
+    assert body["end_date"] == "2027-12-31"
     _assert_exact_cover(body)
     ops = _operating(body)
-    assert ops[0]["start_date"] == "2026-07-15" and ops[0]["end_date"] == "2026-08-14"
+    assert ops[1]["start_date"] == "2027-02-01" and ops[1]["end_date"] == "2027-02-28"
 
 
-def test_c02_operating_periods_cover_year_from_31st(make_calendar, make_fiscal_year):
-    # Start on the 31st: day is capped to the last day of shorter months.
+@pytest.mark.parametrize("start", ["2026-07-15", "2027-01-31", "2028-02-29", "2026-07-02"])
+def test_c02_start_date_must_be_first_of_month(make_calendar, make_fiscal_year, start):
     make_calendar()
-    body = make_fiscal_year(start_date="2027-01-31").json()
-    assert body["end_date"] == "2028-01-30"
-    _assert_exact_cover(body)
+    assert_error(make_fiscal_year(start_date=start), 422, "REF-INVALID", "start_date")
 
 
 def test_c02_close_periods_one_day(make_calendar, make_fiscal_year):
     make_calendar()
-    body = make_fiscal_year(start_date="2026-07-15").json()
+    body = make_fiscal_year(start_date="2026-07-01").json()
     p = {x["number"]: x for x in body["periods"]}
-    assert p[0]["start_date"] == p[0]["end_date"] == "2026-07-15"
-    assert p[13]["start_date"] == p[13]["end_date"] == "2027-07-14"
+    assert p[0]["start_date"] == p[0]["end_date"] == "2026-07-01"
+    assert p[13]["start_date"] == p[13]["end_date"] == "2027-06-30"
 
 
 # --- Critère 3 ---------------------------------------------------------------

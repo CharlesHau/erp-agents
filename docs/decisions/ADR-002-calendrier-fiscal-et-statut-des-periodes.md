@@ -1,6 +1,6 @@
 # ADR-002 — Calendrier fiscal et statut des périodes par entité
 
-Date : 18/12/2026 · Statut : **proposé** — à valider par Charles avec la PR de T-004 (tâche structurante)
+Date : 18/12/2026 · Statut : **accepté** — validé par Charles le 18/12/2026 (PR #4)
 
 ## Contexte
 
@@ -12,7 +12,7 @@ La spec de cadrage (§4.1) prévoit un calendrier fiscal partagé (exercices, p�
    - n° 0 `OPENING` : un seul jour, le premier jour de l'exercice ;
    - n° 1 à 12 `OPERATING` : mensuelles, la période *k* va du jour de début + (k−1) mois au jour de début + k mois − 1 jour ;
    - n° 13 `CLOSING` : un seul jour, le dernier jour de l'exercice.
-   Un exercice dure exactement 12 mois. Les périodes d'ouverture et de clôture chevauchent volontairement le premier et le dernier jour des périodes mensuelles (comme dans D365) : seules les périodes `OPERATING` sont utilisées pour retrouver la période d'une date.
+   Un exercice dure exactement 12 mois et **commence obligatoirement le 1er d'un mois** (sinon `REF-INVALID`), pour que les périodes mensuelles soient calées sur les mois civils. Les périodes d'ouverture et de clôture chevauchent volontairement le premier et le dernier jour des périodes mensuelles (comme dans D365) : seules les périodes `OPERATING` sont utilisées pour retrouver la période d'une date.
 2. **Exercices contigus.** Dans un calendrier, les exercices se suivent sans trou ni chevauchement : un nouvel exercice commence le lendemain de la fin du dernier, ou finit la veille du début du premier.
 3. **Nom par défaut** `AAAA-AAAA` (année de début - année de fin), ou `AAAA` si l'exercice tient dans une seule année civile ; unique par calendrier.
 4. **Lignes de statut matérialisées.** Il existe une ligne `ledger_period_status` pour **chaque entité × chaque période**. Elles sont créées :

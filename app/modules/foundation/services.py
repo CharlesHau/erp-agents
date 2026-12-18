@@ -445,6 +445,10 @@ def create_fiscal_year(
     # Verrou sur le calendrier : deux créations d'exercice concurrentes ne peuvent pas
     # passer le contrôle de contiguïté en même temps (revue T-004, réserve 3).
     session.refresh(cal, with_for_update=True)
+    if start_date.day != 1:
+        # ADR-002 décision 1 bis (validée par Charles le 18/12/2026) : périodes mensuelles
+        # régulières, calées sur les mois civils.
+        raise _invalid("Un exercice doit commencer le 1er d'un mois.", "start_date")
     status = _normalize_status(initial_status)
     end_date = add_months(start_date, 12) - timedelta(days=1)
     default_name = (

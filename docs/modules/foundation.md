@@ -39,7 +39,7 @@ Service réutilisable par les tâches suivantes : `get_legal_entity(session, cod
 
 Un calendrier fiscal regroupe des exercices. Il est identifié par un **code** (1 à 20 caractères, normalisé en majuscules, unique, ex. `JUL-JUN`) et un libellé.
 
-- Un exercice est créé à partir de sa **date de début** ; il dure exactement **12 mois**. Son nom est, par défaut, `AAAA-AAAA` (années de début et de fin), ou `AAAA` s'il tient dans une seule année civile. Le nom (20 caractères maximum) est unique dans le calendrier et sert d'identifiant dans l'URL.
+- Un exercice est créé à partir de sa **date de début** ; il dure exactement **12 mois** et commence obligatoirement le **1er d'un mois** (sinon `REF-INVALID`). Son nom est, par défaut, `AAAA-AAAA` (années de début et de fin), ou `AAAA` s'il tient dans une seule année civile. Le nom (20 caractères maximum) est unique dans le calendrier et sert d'identifiant dans l'URL.
 - Les exercices d'un calendrier sont **contigus** : un nouvel exercice commence le lendemain de la fin du dernier, ou finit la veille du début du premier. Tout trou ou chevauchement est refusé (`REF-INVALID`).
 - Chaque exercice génère **14 périodes** :
   - n° 0 `OPENING` : un seul jour, le premier jour de l'exercice ;
