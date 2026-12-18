@@ -11,3 +11,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Arrondi des montants au demi supérieur (arrondi « half up »), y compris pour les montants négatifs.
 - Migrations de base de données gérées par Alembic, réversibles.
 - Tests automatiques exécutables en local et lancés à chaque envoi sur GitHub.
+- Gestion des devises : création, consultation et modification du libellé, avec code ISO à 3 lettres et nombre de décimales (0 à 6).
+- Saisie des taux de change datés entre deux devises, avec un type de taux (`DEFAULT` par défaut).
+- Recherche du taux applicable à une date : taux direct, à défaut taux inverse calculé, sinon refus (RG-05).
+- Codes d'erreur homogènes pour les référentiels : doublon (`REF-DUPLICATE`), devise inconnue (`REF-UNKNOWN`), donnée invalide (`REF-INVALID`), élément introuvable (`REF-NOT-FOUND`).
