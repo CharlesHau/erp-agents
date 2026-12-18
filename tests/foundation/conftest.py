@@ -51,3 +51,22 @@ def lookup(client):
         return client.get("/exchange-rates/lookup", params=params)
 
     return _lookup
+
+
+@pytest.fixture
+def make_entity(client):
+    """Create a legal entity through the API; returns the JSON body (asserts 201)."""
+
+    def _make(code, name="Entité", country_code="FR", accounting_currency="EUR", **extra):
+        body = {
+            "code": code,
+            "name": name,
+            "country_code": country_code,
+            "accounting_currency": accounting_currency,
+            **extra,
+        }
+        r = client.post("/legal-entities", json=body)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    return _make

@@ -63,3 +63,28 @@ class RateLookupOut(BaseModel):
     @field_serializer("rate")
     def _ser_rate(self, v: Decimal) -> str:
         return format_rate(v)
+
+
+class LegalEntityCreate(BaseModel):
+    code: str
+    name: str
+    country_code: str
+    accounting_currency: str
+    is_active: bool = True
+
+
+class LegalEntityPatch(BaseModel):
+    """`accounting_currency` is declared only so it can be refused (REF-INVALID): immutable."""
+
+    name: str | None = None
+    country_code: str | None = None
+    is_active: bool | None = None
+    accounting_currency: str | None = None
+
+
+class LegalEntityOut(BaseModel):
+    code: str
+    name: str
+    country_code: str
+    accounting_currency: str
+    is_active: bool
