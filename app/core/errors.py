@@ -3,8 +3,15 @@ from fastapi.responses import JSONResponse
 
 
 class BusinessRuleViolation(Exception):
-    def __init__(self, code: str, message: str, field: str | None = None):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        field: str | None = None,
+        status_code: int = 422,
+    ):
         super().__init__(f"{code}: {message}")
+        self.status_code = status_code
         self.code = code
         self.message = message
         self.field = field
@@ -20,7 +27,8 @@ class BusinessRuleViolations(Exception):
 
 
 def _response(violations: list[BusinessRuleViolation]) -> JSONResponse:
-    return JSONResponse(status_code=422, content={"errors": [v.to_dict() for v in violations]})
+    return JSONResponse(status_code=violations[0].status_code if violations else 422,
+        content={"errors": [v.to_dict() for v in violations]})
 
 
 def register_error_handlers(app: FastAPI) -> None:
