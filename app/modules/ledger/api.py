@@ -6,6 +6,12 @@ from app.modules.ledger import services
 from app.modules.ledger.schemas import (
     ChartOfAccountsCreate,
     ChartOfAccountsOut,
+    DimensionRuleOut,
+    DimensionValueCreate,
+    DimensionValueOut,
+    DimensionValuePatch,
+    FinancialDimensionOut,
+    LegalEntitiesPut,
     LedgerOut,
     LedgerPut,
     MainAccountCreate,
@@ -203,3 +209,142 @@ def put_ledger(
 @router.get("/legal-entities/{code}/ledger", response_model=LedgerOut, tags=["ledger"])
 def read_ledger(code: str, session: Session = Depends(get_session)):
     return _ledger_out(services.read_ledger(session, code))
+
+
+# --- Dimensions financières (T-006) ---------------------------------------
+
+def _value_out(session: Session, v) -> DimensionValueOut:
+    return DimensionValueOut(
+        dimension=v.dimension.code,
+        value=v.value,
+        name=v.name,
+        is_active=v.is_active,
+        is_header=v.is_header,
+        is_default=v.is_default,
+        derived_value=v.derived_value.value if v.derived_value else None,
+        attributes=v.attributes or {},
+        legal_entities=services._legal_entity_codes(session, v),
+    )
+
+
+def _rule_out(r) -> DimensionRuleOut:
+    return DimensionRuleOut(
+        chart_of_accounts=r.main_account.chart_of_accounts.code,
+        account_number=r.main_account.account_number,
+        dimension=r.dimension.code,
+        rule=r.rule,
+        value=r.value.value if r.value else None,
+    )
+
+
+@router.get(
+    "/financial-dimensions",
+    response_model=list[FinancialDimensionOut],
+    tags=["financial-dimensions"],
+)
+def list_dimensions(session: Session = Depends(get_session)):
+    return [
+        FinancialDimensionOut(
+            code=d.code, name=d.name, display_order=d.display_order, value_count=n
+        )
+        for d, n in services.list_dimensions(session)
+    ]
+
+
+@router.get(
+    "/financial-dimensions/{code}/values",
+    response_model=list[DimensionValueOut],
+    tags=["financial-dimensions"],
+)
+def list_values(
+    code: str,
+    is_active: bool | None = None,
+    legal_entity: str | None = None,
+    session: Session = Depends(get_session),
+):
+    return [
+        _value_out(session, v)
+        for v in services.list_dimension_values(session, code, is_active, legal_entity)
+    ]
+
+
+@router.get(
+    "/financial-dimensions/{code}/values/{value}",
+    response_model=DimensionValueOut,
+    tags=["financial-dimensions"],
+)
+def read_value(code: str, value: str, session: Session = Depends(get_session)):
+    return _value_out(session, services.read_dimension_value(session, code, value))
+
+
+@router.post(
+    "/financial-dimensions/{code}/values",
+    response_model=DimensionValueOut,
+    status_code=201,
+    tags=["financial-dimensions"],
+)
+def create_value(code: str, body: DimensionValueCreate, session: Session = Depends(get_session)):
+    return _value_out(
+        session,
+        services.create_dimension_value(
+            session, code, body.value, body.name, body.attributes, body.derived_value,
+            body.legal_entities,
+        ),
+    )
+
+
+@router.patch(
+    "/financial-dimensions/{code}/values/{value}",
+    response_model=DimensionValueOut,
+    tags=["financial-dimensions"],
+)
+def patch_value(
+    code: str, value: str, body: DimensionValuePatch, session: Session = Depends(get_session)
+):
+    return _value_out(
+        session,
+        services.update_dimension_value(
+            session, code, value, body.name, body.is_active, body.attributes,
+            other_fields=(body.model_extra or {}).keys(),
+        ),
+    )
+
+
+@router.put(
+    "/financial-dimensions/{code}/values/{value}/legal-entities",
+    response_model=DimensionValueOut,
+    tags=["financial-dimensions"],
+)
+def put_value_entities(
+    code: str,
+    value: str,
+    body: LegalEntitiesPut | list[str],
+    session: Session = Depends(get_session),
+):
+    codes = body if isinstance(body, list) else body.legal_entities
+    return _value_out(session, services.set_value_legal_entities(session, code, value, codes))
+
+
+@router.get(
+    "/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules",
+    response_model=list[DimensionRuleOut],
+    tags=["financial-dimensions"],
+)
+def account_rules(code: str, number: str, session: Session = Depends(get_session)):
+    account = services.read_main_account(session, code, number)
+    rules = services.get_account_rules(session, account.chart_of_accounts.code, number)
+    return [_rule_out(r) for r in rules.values()]
+
+
+@router.get(
+    "/charts-of-accounts/{code}/dimension-rules",
+    response_model=list[DimensionRuleOut],
+    tags=["financial-dimensions"],
+)
+def chart_rules(
+    code: str,
+    dimension: str | None = None,
+    rule: str | None = None,
+    session: Session = Depends(get_session),
+):
+    return [_rule_out(r) for r in services.list_chart_rules(session, code, dimension, rule)]

@@ -25,6 +25,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Contrôles à la création d'un compte : nature de reporting obligatoire sur les charges et les produits, interdite au bilan, natures HE réservées aux comptes statistiques (classe 8).
 - Paramètres comptables par entité : chaque entité est rattachée à un plan de comptes et à un calendrier fiscal. Ces deux choix ne sont pas modifiables une fois saisis.
 - Saisie manuelle paramétrable compte par compte : un compte bloqué ne pourra être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions). Le rechargement du référentiel conserve ce paramétrage et signale les écarts.
+- Six dimensions financières (agence, nature de reporting, type de mission, ligne de service, nature de flux, interco) et leurs valeurs, chargées depuis le référentiel.
+- Entités autorisées par valeur de dimension : une agence ou un code Interco se crée toujours avec ses entités autorisées.
+- Structure de compte : une règle d'axe par compte et par dimension (obligatoire, facultatif, interdit, fixé, dérivé), consultable par l'API.
+- Impossible de désactiver une valeur dont dépend le paramétrage (règle d'axe, valeur dérivée, valeur par défaut).
 
 ### Modifié
 

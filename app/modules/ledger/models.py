@@ -5,12 +5,14 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     ForeignKey,
+    Index,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -156,3 +158,112 @@ class Ledger(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     legal_entity: Mapped[LegalEntity] = relationship()
     chart_of_accounts: Mapped[ChartOfAccounts] = relationship()
     fiscal_calendar: Mapped[FiscalCalendar] = relationship()
+
+
+class FinancialDimension(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "financial_dimension"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_financial_dimension_code"),
+        UniqueConstraint("display_order", name="uq_financial_dimension_display_order"),
+        CheckConstraint("display_order BETWEEN 1 AND 6", name="display_order_range"),
+    )
+
+    code: Mapped[str] = mapped_column(String(30), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    display_order: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+
+
+class DimensionValue(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "dimension_value"
+    __table_args__ = (
+        UniqueConstraint("dimension_id", "value", name="uq_dimension_value_dimension_value"),
+        CheckConstraint("derived_value_id <> id", name="not_self_derived"),
+        Index(
+            "uq_dimension_value_one_default",
+            "dimension_id",
+            unique=True,
+            postgresql_where=text("is_default"),
+        ),
+    )
+
+    dimension_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("financial_dimension.id"), nullable=False
+    )
+    value: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = _bool(True)
+    is_header: Mapped[bool] = _bool(False)
+    derived_value_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("dimension_value.id"),
+        nullable=True,
+        index=True,
+    )
+    is_default: Mapped[bool] = _bool(False)
+    attributes: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+
+    dimension: Mapped[FinancialDimension] = relationship()
+    derived_value: Mapped["DimensionValue | None"] = relationship(
+        remote_side="DimensionValue.id"
+    )
+    # Lecture seule : les ecritures passent par DimensionValueLegalEntity.
+    legal_entities: Mapped[list[LegalEntity]] = relationship(
+        secondary="dimension_value_legal_entity", viewonly=True
+    )
+
+
+class DimensionValueLegalEntity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "dimension_value_legal_entity"
+    __table_args__ = (
+        UniqueConstraint(
+            "dimension_value_id",
+            "legal_entity_id",
+            name="uq_dimension_value_legal_entity_pair",
+        ),
+    )
+
+    dimension_value_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("dimension_value.id"), nullable=False
+    )
+    legal_entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("legal_entity.id"), nullable=False, index=True
+    )
+
+    dimension_value: Mapped[DimensionValue] = relationship()
+    legal_entity: Mapped[LegalEntity] = relationship()
+
+
+class AccountDimensionRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "account_dimension_rule"
+    __table_args__ = (
+        UniqueConstraint(
+            "main_account_id", "dimension_id", name="uq_account_dimension_rule_account_dimension"
+        ),
+        CheckConstraint(
+            "rule IN ('REQUIRED', 'OPTIONAL', 'FORBIDDEN', 'FIXED', 'REQUIRED_EXCLUDING', "
+            "'DERIVED', 'DERIVED_FROM_TYPE_MISSION')",
+            name="rule_values",
+        ),
+        CheckConstraint(
+            "(rule IN ('FIXED', 'REQUIRED_EXCLUDING', 'DERIVED') AND value_id IS NOT NULL) "
+            "OR (rule NOT IN ('FIXED', 'REQUIRED_EXCLUDING', 'DERIVED') AND value_id IS NULL)",
+            name="value_by_rule",
+        ),
+    )
+
+    main_account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("main_account.id"), nullable=False
+    )
+    dimension_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("financial_dimension.id"), nullable=False, index=True
+    )
+    rule: Mapped[str] = mapped_column(Text, nullable=False)
+    value_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("dimension_value.id"), nullable=True, index=True
+    )
+
+    main_account: Mapped[MainAccount] = relationship()
+    dimension: Mapped[FinancialDimension] = relationship()
+    value: Mapped[DimensionValue | None] = relationship()
