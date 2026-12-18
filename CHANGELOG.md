@@ -18,3 +18,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Gestion des entités juridiques : création, consultation, liste (filtrable par statut actif/inactif) et modification du libellé, du pays et de l'activation, avec un code, un pays et une devise comptable.
 - La devise comptable d'une entité ne peut plus être changée après sa création.
 - Une devise utilisée par une entité ne peut pas être supprimée.
+- Calendrier fiscal et exercices de 12 mois générés automatiquement : période d'ouverture, 12 périodes mensuelles, période de clôture.
+- Statut des périodes par entité : ouverte, en attente, fermée.
+- Contrôle « date comptabilisable » pour une entité : la date doit tomber dans une période ouverte de l'entité (RG-03, RG-12).
+- Une nouvelle entité démarre avec toutes ses périodes en attente.

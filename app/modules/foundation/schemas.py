@@ -88,3 +88,66 @@ class LegalEntityOut(BaseModel):
     country_code: str
     accounting_currency: str
     is_active: bool
+
+
+# --- Fiscal calendar ------------------------------------------------------
+
+class FiscalCalendarCreate(BaseModel):
+    code: str
+    name: str
+
+
+class FiscalCalendarOut(BaseModel):
+    code: str
+    name: str
+
+
+class FiscalYearCreate(BaseModel):
+    start_date: date
+    name: str | None = None
+    initial_status: str = "OPEN"
+
+
+class FiscalPeriodOut(BaseModel):
+    number: int
+    name: str
+    period_type: str
+    start_date: date
+    end_date: date
+
+
+class FiscalYearOut(BaseModel):
+    calendar: str
+    name: str
+    start_date: date
+    end_date: date
+
+
+class FiscalYearDetailOut(FiscalYearOut):
+    periods: list[FiscalPeriodOut]
+
+
+class PeriodStatusPatch(BaseModel):
+    status: str
+
+
+class PeriodStatusOut(BaseModel):
+    legal_entity: str
+    calendar: str
+    year: str
+    period_number: int
+    period_name: str
+    period_type: str
+    start_date: date
+    end_date: date
+    status: str
+
+
+class PostingCheckOut(BaseModel):
+    legal_entity: str
+    on_date: date
+    calendar: str
+    year: str
+    period_number: int
+    period_name: str
+    status: str

@@ -70,3 +70,58 @@ def make_entity(client):
         return r.json()
 
     return _make
+
+
+@pytest.fixture
+def make_calendar(client):
+    """Create a fiscal calendar through the API; returns the raw response (caller asserts)."""
+
+    def _make(code="JUL-JUN", name="Juillet-Juin"):
+        return client.post("/fiscal-calendars", json={"code": code, "name": name})
+
+    return _make
+
+
+@pytest.fixture
+def make_fiscal_year(client):
+    """Create a fiscal year through the API; returns the raw response (caller asserts)."""
+
+    def _make(calendar="JUL-JUN", start_date="2026-07-01", name=None, initial_status=None):
+        body = {"start_date": start_date}
+        if name is not None:
+            body["name"] = name
+        if initial_status is not None:
+            body["initial_status"] = initial_status
+        return client.post(f"/fiscal-calendars/{calendar}/years", json=body)
+
+    return _make
+
+
+@pytest.fixture
+def set_status(client):
+    def _set(entity, number, status, calendar="JUL-JUN", year="2026-2027"):
+        return client.patch(
+            f"/legal-entities/{entity}/period-statuses/{calendar}/{year}/{number}",
+            json={"status": status},
+        )
+
+    return _set
+
+
+@pytest.fixture
+def posting_check(client):
+    def _check(entity, on_date):
+        return client.get(f"/legal-entities/{entity}/posting-check", params={"on_date": on_date})
+
+    return _check
+
+
+@pytest.fixture
+def fr01_fy2026(make_currency, make_entity, make_calendar, make_fiscal_year):
+    """FR01 (EUR) with calendar JUL-JUN and fiscal year 2026-2027, all periods OPEN."""
+    make_currency("EUR", "Euro", 2)
+    make_entity("FR01", "France 01", "FR", "EUR")
+    assert make_calendar().status_code == 201
+    r = make_fiscal_year()
+    assert r.status_code == 201, r.text
+    return r.json()
