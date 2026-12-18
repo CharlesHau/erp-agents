@@ -24,6 +24,29 @@
 
 ## Démarrer
 
-1. Créer le dépôt GitHub et y pousser ce kit.
-2. Ouvrir le dossier dans Claude Code, passer sur Opus (`/model opus`).
-3. Demander à l'orchestrateur : « Rédige la fiche T-001 et lance la tâche. »
+Le dépôt est hébergé sur GitHub (https://github.com/CharlesHau/erp-agents) ; l'orchestration se lance depuis Claude, l'orchestrateur suivant `CLAUDE.md`.
+
+## Développement local
+
+Prérequis : Python 3.12+, PostgreSQL 16.
+
+```bash
+# Bases (une fois)
+createuser -P erp            # mot de passe : erp
+createdb -O erp erp
+createdb -O erp erp_test
+
+# Installation
+pip install -e ".[dev]"
+
+# Migrations
+alembic upgrade head
+
+# Tests (utilisent ERP_TEST_DATABASE_URL, défaut : base erp_test)
+pytest -q
+
+# API
+uvicorn app.main:app --reload   # GET http://localhost:8000/health
+```
+
+Variables d'environnement : `ERP_DATABASE_URL`, `ERP_TEST_DATABASE_URL`.
