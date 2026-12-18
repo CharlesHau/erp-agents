@@ -144,3 +144,20 @@ class DimensionRuleOut(BaseModel):
     dimension: str
     rule: str
     value: str | None
+
+
+class DimensionCombinationIn(BaseModel):
+    account: str
+    dimensions: dict[str, str | None] = {}
+
+
+class CombinationValueOut(BaseModel):
+    dimension: str
+    value: str | None
+    source: str | None  # ENTERED, DEFAULT, FIXED, DERIVED ; absent à la relecture
+
+
+class DimensionCombinationOut(BaseModel):
+    display_value: str
+    account: str
+    dimensions: list[CombinationValueOut]

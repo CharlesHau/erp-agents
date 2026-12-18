@@ -100,3 +100,19 @@ def loaded_dimensions(db_session, five_entities, loaded_chart):
     summary = load_financial_dimensions(db_session, "PCG-CABINET", root / "data" / "referentiel")
     db_session.flush()
     return summary
+
+
+@pytest.fixture
+def ledgers_ready(client, loaded_dimensions):
+    """`loaded_dimensions` + calendrier JUL-JUN + ledgers des 5 entités sur PCG-CABINET.
+    Réutilisable par les tests de combinaisons, de journaux (T-009) et d'écritures (T-010)."""
+    if client.get("/fiscal-calendars/JUL-JUN").status_code == 404:
+        r = client.post("/fiscal-calendars", json={"code": "JUL-JUN", "name": "Juillet-Juin"})
+        assert r.status_code == 201, r.text
+    for entity in ("FR01", "FR02", "BE01", "LU01", "CH01"):
+        r = client.put(
+            f"/legal-entities/{entity}/ledger",
+            json={"chart_of_accounts": "PCG-CABINET", "fiscal_calendar": "JUL-JUN"},
+        )
+        assert r.status_code in (200, 201), r.text
+    return loaded_dimensions
