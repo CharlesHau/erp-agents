@@ -105,7 +105,7 @@ Conventions : noms de tables et colonnes **en anglais, snake_case** ; clé prima
 | account_type | TEXT | `ASSET` / `LIABILITY` / `ASSET_LIABILITY` / `EQUITY` / `EXPENSE` / `REVENUE` / `STATISTICAL` |
 | origin | TEXT | PCG, sous-compte cabinet, extension cabinet, fictif classe 8 |
 | reporting_nature_id | FK, nullable | **nature fixe** ; obligatoire pour les classes 6, 7 et 8 (sauf comptes de contrepartie 869xxx) |
-| allow_manual_entry | BOOLEAN | faux pour les collectifs, banques 512100/512200 et immobilisations |
+| allow_manual_entry | BOOLEAN | **paramétrable** compte par compte dans l'application ; valeur initiale issue du référentiel (faux pour les collectifs, banques 512100/512200 et immobilisations) ; un rechargement du référentiel ne l'écrase pas |
 | is_control_account | BOOLEAN | compte collectif de tiers |
 | party_group_code | VARCHAR, nullable | groupe de tiers rattaché (CLI-FR, FRS-ETR…) — utilisé en L2 |
 | is_bank | BOOLEAN | |
@@ -195,7 +195,7 @@ Ces règles sont **non négociables** : chacune doit être couverte par au moins
 | RG-01 | Une pièce (voucher) est **équilibrée en devise comptable** : somme des débits = somme des crédits, tolérance 0. | |
 | RG-02 | Une ligne porte **soit un débit, soit un crédit**, strictement positif — jamais les deux, jamais zéro. | |
 | RG-03 | La date comptable appartient à une période **OPERATING** dont le statut est **OPEN** pour l'entité concernée. | CTL-03 |
-| RG-04 | Le compte principal est **actif**. Le journal général refuse les comptes dont `allow_manual_entry` est faux (collectifs, banques bloquées, immobilisations). | CTL-07 |
+| RG-04 | Le compte principal est **actif**. Un compte dont `allow_manual_entry` est faux **refuse toute écriture saisie directement** (journal général) : il ne peut être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions…), afin que chaque écriture soit reliée à son objet de gestion. | CTL-07 |
 | RG-05 | Montant comptable = montant transaction × taux, **arrondi** au nombre de décimales de la devise comptable (`ROUND_HALF_UP`, pas d'arrondi bancaire). Taux = 1 si devise transaction = devise comptable. Sinon, taux en vigueur à la date comptable ; absence de taux → rejet. | |
 | RG-06 | Si l'arrondi déséquilibre la pièce en devise comptable, la validation est **rejetée** (pas d'écart d'arrondi automatique en MVP). | |
 | RG-07 | Une écriture validée est **immuable** : aucune modification ni suppression. Correction uniquement par **contre-passation** (nouvelle pièce inverse, liée par `reversed_entry_id`). Une pièce ne peut être contre-passée qu'une fois. | |

@@ -54,3 +54,19 @@ def app(db_session):
 @pytest.fixture
 def client(app):
     return TestClient(app)
+
+
+@pytest.fixture
+def loaded_chart(db_session):
+    """Plan PCG-CABINET (40 natures, 168 comptes) chargé depuis data/referentiel/ via le
+    service de T-005, dans la transaction de test (annulée en fin de test)."""
+    from pathlib import Path
+
+    from app.modules.ledger.services import load_chart_of_accounts
+
+    root = Path(__file__).resolve().parent.parent
+    summary = load_chart_of_accounts(
+        db_session, "PCG-CABINET", "Plan de comptes cabinet", root / "data" / "referentiel"
+    )
+    db_session.flush()
+    return summary

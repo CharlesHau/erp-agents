@@ -21,4 +21,12 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Calendrier fiscal et exercices de 12 mois, commençant le 1er d'un mois, générés automatiquement : période d'ouverture, 12 périodes mensuelles, période de clôture.
 - Statut des périodes par entité : ouverte, en attente, fermée.
 - Contrôle « date comptabilisable » pour une entité : la date doit tomber dans une période ouverte de l'entité (RG-03, RG-12).
-- Une nouvelle entité démarre avec toutes ses périodes en attente.
+- Plan de comptes du groupe chargé depuis le référentiel : 168 comptes et 40 natures de reporting. Le chargement peut être relancé sans créer de doublon.
+- Contrôles à la création d'un compte : nature de reporting obligatoire sur les charges et les produits, interdite au bilan, natures HE réservées aux comptes statistiques (classe 8).
+- Paramètres comptables par entité : chaque entité est rattachée à un plan de comptes et à un calendrier fiscal. Ces deux choix ne sont pas modifiables une fois saisis.
+- Saisie manuelle paramétrable compte par compte : un compte bloqué ne pourra être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions). Le rechargement du référentiel conserve ce paramétrage et signale les écarts.
+
+### Modifié
+
+- Les statuts de période ne sont créés qu'avec les paramètres comptables de l'entité, et seulement pour le calendrier de celle-ci. Créer une entité ne crée plus de statut de période : ils apparaissent à la création de ses paramètres comptables, avec la période en attente.
+- Une entité sans paramètres comptables ne peut rien comptabiliser (RG-03).

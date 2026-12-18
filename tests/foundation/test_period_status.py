@@ -16,13 +16,15 @@ def _statuses(client, entity, **params):
 # --- Critère 4 ---------------------------------------------------------------
 
 def test_c04_initial_status_closed_two_entities(
-    make_currency, make_entity, make_calendar, make_fiscal_year, client, db_session
+    make_currency, make_entity, make_calendar, make_fiscal_year, make_ledger, client, db_session
 ):
     make_currency("EUR", "Euro", 2)
     make_currency("CHF", "Franc", 2)
     make_entity("FR01", accounting_currency="EUR")
     make_entity("CH01", country_code="CH", accounting_currency="CHF")
     make_calendar()
+    make_ledger("FR01")
+    make_ledger("CH01")
     assert make_fiscal_year(initial_status="CLOSED").status_code == 201
     total = 0
     for code in ("FR01", "CH01"):
@@ -40,11 +42,12 @@ def test_c04_default_initial_status_open(fr01_fy2026, client):
 
 
 def test_c04_initial_status_lowercase_accepted(
-    make_currency, make_entity, make_calendar, make_fiscal_year, client
+    make_currency, make_entity, make_calendar, make_fiscal_year, make_ledger, client
 ):
     make_currency("EUR")
     make_entity("FR01")
     make_calendar()
+    make_ledger("FR01")
     assert make_fiscal_year(initial_status="on_hold").status_code == 201
     assert {r["status"] for r in _statuses(client, "FR01")} == {"ON_HOLD"}
 
@@ -71,9 +74,14 @@ def test_status_list_sorted_and_filtered(fr01_fy2026, make_fiscal_year, client):
 
 # --- Critère 5 ---------------------------------------------------------------
 
-def test_c05_new_entity_gets_on_hold_rows(fr01_fy2026, make_entity, make_currency, client):
+def test_c05_new_ledger_gets_on_hold_rows(
+    fr01_fy2026, make_entity, make_currency, make_ledger, client
+):
+    # ADR-003 : l'entité seule n'a aucune ligne ; c'est la création du ledger qui les crée.
     make_currency("CHF")
     make_entity("BE01", country_code="BE", accounting_currency="EUR")
+    assert _statuses(client, "BE01") == []
+    make_ledger("BE01")
     rows = _statuses(client, "BE01")
     assert len(rows) == 14 and {r["status"] for r in rows} == {"ON_HOLD"}
     assert {r["status"] for r in _statuses(client, "FR01")} == {"OPEN"}
@@ -108,10 +116,11 @@ def test_posting_check_bad_date_422(fr01_fy2026, posting_check):
 # --- Critère 7 / RG-12 -------------------------------------------------------
 
 def test_c07_rg12_on_hold_and_closed_block(
-    fr01_fy2026, make_currency, make_entity, set_status, posting_check
+    fr01_fy2026, make_currency, make_entity, make_ledger, set_status, posting_check
 ):
     make_currency("CHF")
     make_entity("CH01", country_code="CH", accounting_currency="CHF")
+    make_ledger("CH01")
     set_status("CH01", 1, "OPEN")
     for st in ("ON_HOLD", "CLOSED"):
         r = set_status("FR01", 1, st)
@@ -166,11 +175,14 @@ def test_rg03_gap_between_years_not_possible_but_unrelated_date(fr01_fy2026, pos
     assert_error(posting_check("FR01", "1999-12-31"), 422, "RG-03")
 
 
-def test_rg03_error_precedes_status(make_currency, make_entity, make_calendar, posting_check):
-    # entity and calendar but no year at all
+def test_rg03_error_precedes_status(
+    make_currency, make_entity, make_calendar, make_ledger, posting_check
+):
+    # entity, calendar and ledger but no year at all
     make_currency("EUR")
     make_entity("FR01")
     make_calendar()
+    make_ledger("FR01")
     assert_error(posting_check("FR01", "2026-07-15"), 422, "RG-03")
 
 
@@ -203,9 +215,10 @@ def test_c09_opening_closing_not_found_by_date_when_only_they_exist(
 # --- Critère 10 --------------------------------------------------------------
 
 def test_c10_new_entity_cannot_post_until_opened(
-    fr01_fy2026, make_entity, set_status, posting_check
+    fr01_fy2026, make_entity, make_ledger, set_status, posting_check
 ):
     make_entity("BE01", country_code="BE", accounting_currency="EUR")
+    make_ledger("BE01")
     resp = posting_check("BE01", "2026-07-15")
     assert_error(resp, 422, "RG-12")
     assert "ON_HOLD" in resp.json()["errors"][0]["message"]
