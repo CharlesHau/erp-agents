@@ -362,10 +362,11 @@ def update_main_account(
     number: str,
     name: str | None = None,
     is_active: bool | None = None,
+    allow_manual_entry: bool | None = None,
     other_fields: Iterable[str] = (),
 ) -> MainAccount:
-    """Only name and is_active may change; the rest (including allow_manual_entry,
-    CTL-07) goes through the spec 01 and a reload. Everything is validated before
+    """Only name, is_active and allow_manual_entry (account set-up, CTL-07) may change;
+    the rest goes through the spec 01 and a reload. Everything is validated before
     anything is modified."""
     account = read_main_account(session, chart_code, number)
     violations = [
@@ -381,6 +382,8 @@ def update_main_account(
         account.name = new_name
     if is_active is not None:
         account.is_active = is_active
+    if allow_manual_entry is not None:
+        account.allow_manual_entry = allow_manual_entry
     session.flush()
     return account
 
@@ -504,6 +507,7 @@ def load_chart_of_accounts(
         raise _invalid("Le libellé est obligatoire.", "name")
 
     nat_sum, acc_sum = _Counter(), _Counter()
+    manual_divergences: list[str] = []
     errors: list[BusinessRuleViolation] = []
     with session.begin_nested():
         chart = _find_chart(session, coa_code)
@@ -623,6 +627,13 @@ def load_chart_of_accounts(
                 **flags,
             )
             obj = accounts.get(number)
+            if obj is not None:
+                # La saisie manuelle est un paramétrage de l'application (décision du
+                # 18/12/2026) : le référentiel ne fournit que la valeur initiale. Un
+                # rechargement ne l'écrase pas, il signale l'écart.
+                csv_manual = values.pop("allow_manual_entry")
+                if obj.allow_manual_entry != csv_manual:
+                    manual_divergences.append(number)
             if obj is None:
                 session.add(MainAccount(
                     chart_of_accounts_id=chart.id,
@@ -636,4 +647,9 @@ def load_chart_of_accounts(
         if errors:
             raise BusinessRuleViolations(errors)
         session.flush()
-    return {"reporting_natures": dict(nat_sum), "main_accounts": dict(acc_sum)}
+    return {
+        "reporting_natures": dict(nat_sum),
+        "main_accounts": dict(acc_sum),
+        # Comptes dont la saisie manuelle paramétrée diffère du référentiel (conservée).
+        "manual_entry_divergences": sorted(manual_divergences),
+    }

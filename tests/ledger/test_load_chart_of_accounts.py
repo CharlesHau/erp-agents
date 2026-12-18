@@ -175,3 +175,24 @@ def test_load_error_on_existing_chart_leaves_it_untouched(db_session, loaded_cha
     db_session.refresh(acc)
     assert acc.name != "Nouveau nom"
     assert _counts(db_session) == (1, 40, 168)
+
+
+def test_reload_keeps_manual_entry_setting_and_reports_divergence(db_session, loaded_chart):
+    """La saisie manuelle est un paramétrage de l'application : le référentiel ne fournit
+    que la valeur initiale, un rechargement ne l'écrase pas et signale l'écart."""
+    from sqlalchemy import select
+
+    from app.modules.ledger.models import MainAccount
+    from app.modules.ledger.services import load_chart_of_accounts
+
+    acc = db_session.scalar(select(MainAccount).where(MainAccount.account_number == "512100"))
+    assert acc.allow_manual_entry is False
+    acc.allow_manual_entry = True
+    db_session.flush()
+
+    summary = load_chart_of_accounts(db_session, "PCG-CABINET", "Plan de comptes cabinet")
+
+    db_session.refresh(acc)
+    assert acc.allow_manual_entry is True
+    assert summary["manual_entry_divergences"] == ["512100"]
+    assert summary["main_accounts"] == {"created": 0, "updated": 0, "unchanged": 168}

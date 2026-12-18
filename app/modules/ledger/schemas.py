@@ -35,14 +35,15 @@ class MainAccountCreate(BaseModel):
 
 
 class MainAccountPatch(BaseModel):
-    """Only name and is_active are modifiable; any other field sent (kept in
-    `model_extra`) is refused with REF-INVALID. allow_manual_entry is driven by the
-    referential only (spec 01, CTL-07): see the T-005 card."""
+    """Only name, is_active and allow_manual_entry are modifiable (account set-up,
+    CTL-07, decision of 18/12/2026); any other field sent (kept in `model_extra`) is
+    refused with REF-INVALID."""
 
     model_config = ConfigDict(extra="allow")
 
     name: str | None = None
     is_active: bool | None = None
+    allow_manual_entry: bool | None = None
 
 
 class MainAccountOut(BaseModel):

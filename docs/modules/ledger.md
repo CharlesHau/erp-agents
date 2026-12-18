@@ -37,7 +37,7 @@ Un compte principal appartient à un plan et porte un **numéro** de 6 chiffres,
 | `is_statistical` | Vrai si le type est `STATISTICAL`. Calculé, jamais saisi. |
 | `reporting_nature` | Voir contrôles ci-dessous. |
 | `name`, `origin`, `posting_event` | Libellé obligatoire ; origine et événement de comptabilisation facultatifs (10 caractères au plus pour l'événement). |
-| `allow_manual_entry` | Saisie manuelle autorisée. Défaut : vrai. Piloté par le référentiel (CTL-07). |
+| `allow_manual_entry` | Saisie manuelle autorisée. Défaut : vrai. **Paramétrable** par l'API ; le référentiel fournit la valeur initiale, un rechargement ne l'écrase pas (CTL-07). |
 | `is_control_account`, `party_group_code` | Compte collectif ; groupe de tiers (20 caractères au plus), seulement sur un collectif. |
 | `is_bank`, `is_fixed_asset`, `requires_reversal_date`, `must_be_zero_at_closing` | Indicateurs booléens, défaut faux. |
 | `is_active` | Compte actif. Défaut : vrai. |
@@ -57,7 +57,8 @@ Une violation renvoie `REF-INVALID` (422), sauf mention contraire. Toutes les vi
 
 #### Modification
 
-- **Par l'API** (PATCH) : seuls `name` et `is_active` sont modifiables. Tout autre champ est refusé en `REF-INVALID` (422) et rien n'est modifié. En particulier, `allow_manual_entry` ne peut pas être rouvert par l'API (CTL-07), ni la nature ni le type.
+- **Par l'API** (PATCH) : seuls `name`, `is_active` et `allow_manual_entry` sont modifiables. Tout autre champ (nature, type, indicateurs de contrôle…) est refusé en `REF-INVALID` (422) et rien n'est modifié.
+- **Rechargement du référentiel** : réaligne le libellé, la nature, le type et les indicateurs sur la spec 01, mais **conserve** la saisie manuelle paramétrée dans l'application ; les comptes où elle diffère du référentiel sont listés dans `manual_entry_divergences`.
 - **Par le référentiel** : nature, type, indicateurs de contrôle et libellé sont réalignés sur la spec 01 au rechargement. `is_active` n'est jamais modifié par le rechargement.
 - Pas de suppression de compte à ce stade.
 
@@ -83,7 +84,7 @@ Le plan `PCG-CABINET` et ses natures sont chargés depuis `data/referentiel/` (f
 
 - **RG-16** : une nature en-tête n'est jamais imputable.
 - **RG-19 / CTL-10** : classe 8 et natures HE exclues des états financiers. La contrainte est portée par les contrôles de compte décrits ci-dessus ; l'exclusion effective dans les états est traitée au lot L3.
-- **RG-04 / CTL-07** : la saisie manuelle bloquée sur un compte collectif, bancaire ou immobilisé est pilotée par le référentiel ; l'API ne la rouvre pas. Le contrôle à la saisie d'une écriture (RG-04) n'existe pas encore : il relève de la validation des écritures (T-010).
+- **RG-04 / CTL-07** : un compte à saisie manuelle bloquée ne pourra être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions…), jamais par une écriture directe, afin que chaque écriture soit reliée à son objet de gestion. Le paramétrage existe ; le contrôle à la saisie relève de la validation des écritures (T-010).
 - **RG-03** : sans ledger, l'entité ne peut rien comptabiliser (voir `docs/modules/foundation.md`).
 
 ## Routes API

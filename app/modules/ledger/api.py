@@ -146,6 +146,7 @@ def patch_account(
             number,
             body.name,
             body.is_active,
+            body.allow_manual_entry,
             other_fields=(body.model_extra or {}).keys(),
         )
     )

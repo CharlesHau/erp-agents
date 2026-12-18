@@ -1,6 +1,6 @@
 # ADR-003 — Paramètres comptables de l'entité (ledger) et rattachement au calendrier
 
-Date : 18/12/2026 · Statut : **proposé** — à valider par Charles avec la PR de T-005 (tâche structurante)
+Date : 18/12/2026 · Statut : **accepté** — validé par Charles le 18/12/2026 (PR #5)
 Complète ADR-002 (calendrier fiscal et statut des périodes).
 
 ## Contexte

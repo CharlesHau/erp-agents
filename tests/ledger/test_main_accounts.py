@@ -226,10 +226,11 @@ def test_c04_missing_required_field_pydantic_422(client, loaded_chart):
 # --- Critère 5 : PATCH --------------------------------------------------------------
 
 def test_c05_patch_allowed_fields(client, loaded_chart):
-    r = client.patch(f"{URL}/512100", json={"name": "Nouveau", "is_active": False})
+    r = client.patch(f"{URL}/512100", json={"name": "Nouveau", "is_active": False,
+                                            "allow_manual_entry": True})
     assert r.status_code == 200, r.text
     a = r.json()
-    assert (a["name"], a["is_active"], a["allow_manual_entry"]) == ("Nouveau", False, False)
+    assert (a["name"], a["is_active"], a["allow_manual_entry"]) == ("Nouveau", False, True)
     assert a["account_type"] == "ASSET" and a["is_bank"] is True
 
 
@@ -238,8 +239,6 @@ def test_c05_patch_allowed_fields(client, loaded_chart):
     ({"account_type": "EXPENSE"}, "account_type"),
     ({"is_bank": False}, "is_bank"),
     ({"account_number": "999999"}, "account_number"),
-    # CTL-07 : la saisie manuelle est pilotée par le référentiel uniquement.
-    ({"allow_manual_entry": True}, "allow_manual_entry"),
 ])
 def test_c05_patch_forbidden_field(client, loaded_chart, body, field):
     before = client.get(f"{URL}/706100").json()
@@ -254,13 +253,19 @@ def test_c05_patch_mixed_has_no_effect(client, loaded_chart):
     assert client.get(f"{URL}/706100").json() == before
 
 
-def test_ctl07_manual_entry_cannot_be_reopened_on_blocked_account(client, loaded_chart):
-    for number in ("401100", "512100", "205100"):  # collectif, banque, immobilisation
-        before = client.get(f"{URL}/{number}").json()
-        assert before["allow_manual_entry"] is False
-        r = client.patch(f"{URL}/{number}", json={"allow_manual_entry": True})
-        assert_error(r, 422, "REF-INVALID", "allow_manual_entry")
-        assert client.get(f"{URL}/{number}").json() == before
+def test_ctl07_manual_entry_is_configurable_per_account(client, loaded_chart):
+    # Paramétrage CTL-07 (décision du 18/12/2026) : on peut bloquer ou autoriser la
+    # saisie manuelle compte par compte ; les autres caractéristiques restent intactes.
+    before = client.get(f"{URL}/401100").json()
+    assert before["allow_manual_entry"] is False
+    r = client.patch(f"{URL}/401100", json={"allow_manual_entry": True})
+    assert r.status_code == 200, r.text
+    after = r.json()
+    assert after["allow_manual_entry"] is True
+    assert {k: v for k, v in after.items() if k != "allow_manual_entry"} == {
+        k: v for k, v in before.items() if k != "allow_manual_entry"}
+    r = client.patch(f"{URL}/606400", json={"allow_manual_entry": False})
+    assert r.status_code == 200 and r.json()["allow_manual_entry"] is False
 
 
 def test_c05_patch_blank_name_refused(client, loaded_chart):
