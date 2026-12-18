@@ -495,10 +495,11 @@ def test_same_account_number_in_second_chart(db_session, client, ledgers_ready, 
         "reporting_nature": "CA01"})
     assert r.status_code == 201, r.text
     db_session.execute(text(
-        "insert into account_dimension_rule (id, main_account_id, dimension_id, rule, value_id)"
+        "insert into account_dimension_rule (id, main_account_id, dimension_id, rule, value_id,"
+        " default_value_id, is_editable)"
         " select gen_random_uuid(), (select a.id from main_account a join chart_of_accounts c"
         "   on c.id = a.chart_of_accounts_id where c.code = 'PCG-B' and a.account_number = '706100'),"
-        " r.dimension_id, r.rule, r.value_id from account_dimension_rule r join main_account m"
+        " r.dimension_id, r.rule, r.value_id, r.default_value_id, r.is_editable from account_dimension_rule r join main_account m"
         " on m.id = r.main_account_id join chart_of_accounts c2 on c2.id = m.chart_of_accounts_id"
         " where c2.code = 'PCG-CABINET' and m.account_number = '706100'"))
     make_entity("FR03", "Sixième entité", "FR", "EUR")

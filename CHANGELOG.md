@@ -33,8 +33,12 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Toutes les erreurs d'une combinaison sont renvoyées d'un coup, chacune avec son code de règle et le champ concerné.
 - Les combinaisons validées sont enregistrées une seule fois, réutilisées, et ne peuvent plus être modifiées ni supprimées.
 - Validation à blanc d'une combinaison, sans rien enregistrer (`dry_run`).
+- Valeur saisie automatiquement par défaut, paramétrable par compte et par dimension, imposée ou modifiable.
+- La nature de reporting est toujours remplie automatiquement dès la saisie du compte ; elle peut être rendue modifiable compte par compte, dans la limite des natures du même regroupement.
+- Un défaut non autorisé pour une entité est ignoré pour celle-ci : l'utilisateur saisit alors une valeur de son entité.
 
 ### Modifié
 
 - Les statuts de période ne sont créés qu'avec les paramètres comptables de l'entité, et seulement pour le calendrier de celle-ci. Créer une entité ne crée plus de statut de période : ils apparaissent à la création de ses paramètres comptables, avec la période en attente.
 - Une entité sans paramètres comptables ne peut rien comptabiliser (RG-03).
+- Une requête de règle d'axe avec un compte, un plan ou une dimension inconnus dans l'adresse renvoie « introuvable » (404).

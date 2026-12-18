@@ -11,6 +11,7 @@ from app.modules.ledger.schemas import (
     ChartOfAccountsCreate,
     ChartOfAccountsOut,
     DimensionRuleOut,
+    DimensionRulePatch,
     DimensionValueCreate,
     DimensionValueOut,
     DimensionValuePatch,
@@ -238,6 +239,8 @@ def _rule_out(r) -> DimensionRuleOut:
         dimension=r.dimension.code,
         rule=r.rule,
         value=r.value.value if r.value else None,
+        default_value=r.default_value.value if r.default_value else None,
+        is_editable=r.is_editable,
     )
 
 
@@ -338,6 +341,45 @@ def account_rules(code: str, number: str, session: Session = Depends(get_session
     account = services.read_main_account(session, code, number)
     rules = services.get_account_rules(session, account.chart_of_accounts.code, number)
     return [_rule_out(r) for r in rules.values()]
+
+
+@router.get(
+    "/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules/{dimension}",
+    response_model=DimensionRuleOut,
+    tags=["financial-dimensions"],
+)
+def account_rule(code: str, number: str, dimension: str, session: Session = Depends(get_session)):
+    rules = services.get_account_rules(session, code, number, in_url=True)
+    dim = services._unknown_dimension(session, dimension, in_url=True)
+    rule = rules.get(dim.code)
+    if rule is None:
+        raise services._not_found(
+            f"Aucune règle pour le compte {number} / {dim.code}.", "dimension")
+    return _rule_out(rule)
+
+
+@router.patch(
+    "/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules/{dimension}",
+    response_model=DimensionRuleOut,
+    tags=["financial-dimensions"],
+)
+def patch_account_rule(
+    code: str,
+    number: str,
+    dimension: str,
+    body: DimensionRulePatch,
+    session: Session = Depends(get_session),
+):
+    return _rule_out(
+        services.update_dimension_rule(
+            session, code, number, dimension,
+            body.default_value if "default_value" in body.model_fields_set
+            else services._UNSET,
+            body.is_editable,
+            other_fields=(body.model_extra or {}).keys(),
+            in_url=True,
+        )
+    )
 
 
 @router.get(
