@@ -1,6 +1,6 @@
 # Module Grand livre (`ledger`)
 
-État au 18/12/2026, à l'issue de T-006 (en revue : structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`.
+État au 18/12/2026, à l'issue de T-007 (en revue : structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`.
 
 Périmètre général des règles de gestion : `docs/specs/00-cadrage.md` (§5). Contenu du référentiel (plan de comptes, natures, indicateurs de contrôle) : `docs/specs/01-plan-de-comptes-et-dimensions.md`. Conventions d'erreurs : ADR-001. Rattachement de l'entité au plan de comptes et au calendrier : ADR-003. Statut des périodes : `docs/modules/foundation.md`.
 
@@ -141,7 +141,68 @@ Les règles sont **en lecture seule** par l'API : elles sont pilotées par la sp
 
 ### Services de consultation
 
-Le module expose à T-007 deux services de lecture : les règles d'un compte, et la vérification qu'une valeur est utilisable par une entité. Aucune validation de combinaison n'est faite à ce stade (T-007).
+Le module expose deux services de lecture : les règles d'un compte, et la vérification qu'une valeur est utilisable par une entité. La validation des combinaisons, qui s'appuie sur ces services, est décrite plus bas.
+
+## Combinaisons de dimensions
+
+Une **combinaison** est la ventilation validée d'un compte : compte principal et valeur retenue pour chaque dimension. Elle **ne dépend pas de l'entité** : la même combinaison peut être utilisée par plusieurs entités, à condition que chacune de ses valeurs soit autorisée pour celle-ci (RG-13, voir ci-dessous).
+
+Point d'entrée unique : le service `resolve_combination` (`app/modules/ledger/dimensions.py`). Fiche : `docs/tasks/T-007.md`.
+
+### Objets gérés
+
+- `dimension_combination` : compte principal et `display_value`. Unique par couple (compte, `display_value`), donc deux plans ayant le même numéro de compte ne se confondent pas.
+- `dimension_combination_value` : une ligne par dimension retenue (combinaison, dimension, valeur). Unique par couple (combinaison, dimension).
+- **Immuables** : une combinaison enregistrée ne peut être ni modifiée, ni supprimée, ni vidée. Des triggers bloquent `UPDATE`, `DELETE` et `TRUNCATE` sur les deux tables. Ils reposent sur une fonction générique, réutilisable pour d'autres tables immuables.
+
+### Format de `display_value`
+
+Segments dans l'ordre de la structure : `Compte-Agence-NatureReporting-TypeMission-LigneService-NatureFlux-Interco`. Un axe absent donne un segment vide.
+
+- `706100-PAR-CA01-CO_TEN-CO--999` : compte de produit, agence PAR, type de mission CO_TEN, ligne de service CO dérivée, Interco `999` par défaut.
+- `512100-PAR----ENC_CLI-` : compte de banque, agence PAR, nature de flux ENC_CLI ; aucun autre axe.
+- `641100-LYO-FP04----999` : compte de salaires, agence LYO, nature de reporting FP04 ; Interco `999` par défaut.
+
+### Règles appliquées
+
+Algorithme appliqué pour chaque dimension dans l'ordre de la structure, selon la règle d'axe du compte :
+
+| Règle | Saisie absente | Saisie présente |
+|---|---|---|
+| `REQUIRED` | valeur par défaut de la dimension si elle existe (Interco → `999`, **RG-15**) ; sinon `RG-11` | acceptée |
+| `OPTIONAL` | rien | acceptée |
+| `FORBIDDEN` | rien | `RG-11` |
+| `FIXED` | valeur fixée par le système | identique à la valeur fixée : acceptée ; différente : `RG-11` |
+| `REQUIRED_EXCLUDING` | `RG-11` | égale à la valeur exclue : `RG-11` ; sinon acceptée |
+| `DERIVED` (NatureReporting) | nature du compte | identique : acceptée ; différente : **`RG-14`** |
+| `DERIVED_FROM_TYPE_MISSION` (LigneService) | ligne de service du type de mission | identique : acceptée ; différente : **`RG-14`** |
+
+- **Dérivation de la ligne de service étendue** : dès qu'un type de mission est retenu, la ligne de service est celle du type de mission, **quelle que soit la règle LigneService du compte** (facultative, obligatoire…). Absente, elle est remplie par le système ; saisie différente, c'est `RG-14`. La ligne de service n'est donc jamais contrôlée avant le type de mission.
+- **RG-16** : toute valeur retenue (saisie, dérivée, fixée ou par défaut) est active et non en-tête.
+- **RG-13** : toute valeur retenue est autorisée pour l'entité (voir « Entités autorisées »).
+- **RG-04** (compte actif) : un compte inactif est refusé. La saisie manuelle n'est pas contrôlée ici : elle dépend de l'origine de l'écriture (T-009 / T-010).
+- **Codes d'erreur** : une dimension ou une valeur inconnue renvoie `REF-UNKNOWN` ; un compte absent du plan de l'entité aussi. Une entité sans ledger renvoie `RG-03`. Le compte inconnu et l'entité sans ledger arrêtent la résolution immédiatement. Toutes les autres violations, y compris les valeurs inconnues, sont **collectées** et renvoyées ensemble (422), chacune avec son code, un message qui cite le compte, la dimension et la valeur, et le code de la dimension comme champ (`account` pour le compte). Une dimension saisie deux fois avec des valeurs différentes est aussi collectée (`REF-INVALID`).
+
+### Provenance des valeurs
+
+Chaque valeur retenue indique son origine :
+
+| Provenance | Sens |
+|---|---|
+| `ENTERED` | saisie par l'appelant |
+| `DEFAULT` | valeur par défaut de la dimension (Interco `999`) |
+| `FIXED` | valeur imposée par la règle d'axe |
+| `DERIVED` | déduite du compte (nature) ou du type de mission (ligne de service) |
+
+### Revalidation à chaque usage
+
+- Une combinaison enregistrée **n'est pas une autorisation** : la résolution contrôle à chaque appel toutes les règles ci-dessus, y compris RG-13 pour l'entité demandée.
+- Exemple : une combinaison créée pour FR01 avec l'agence PAR, résolue ensuite pour BE01, est refusée en `RG-13`.
+- À la résolution valide, la combinaison est **enregistrée une seule fois** (get-or-create). Deux appels identiques renvoient la même combinaison, et une création concurrente est absorbée sans doublon.
+- Une **validation à blanc** (`dry_run`) contrôle sans rien enregistrer.
+- Une modification du paramétrage n'entraîne pas de revalidation des combinaisons existantes : leur validité est recontrôlée au prochain usage.
+
+Routes : voir « Routes API ». Le contrat détaillé (entrée, réponse, erreurs) est dans la fiche T-007.
 
 ## Règles appliquées
 
@@ -149,8 +210,10 @@ Le module expose à T-007 deux services de lecture : les règles d'un compte, et
 - **RG-19 / CTL-10** : classe 8 et natures HE exclues des états financiers. La contrainte est portée par les contrôles de compte décrits ci-dessus ; l'exclusion effective dans les états est traitée au lot L3.
 - **RG-04 / CTL-07** : un compte à saisie manuelle bloquée ne pourra être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions…), jamais par une écriture directe, afin que chaque écriture soit reliée à son objet de gestion. Le paramétrage existe ; le contrôle à la saisie relève de la validation des écritures (T-010).
 - **RG-03** : sans ledger, l'entité ne peut rien comptabiliser (voir `docs/modules/foundation.md`).
-- **RG-11** (règles d'axes) et **RG-14** (dimensions dérivées) : le paramétrage est en place (1 008 règles, dérivations de nature et de ligne de service). Le contrôle des écritures est fait en T-007.
-- **RG-13** (restriction par entité) : les autorisations sont en place et leur création est obligatoire pour Agence et Interco. Le contrôle à la saisie est fait en T-007.
+- **RG-11** (règles d'axes) et **RG-14** (dimensions dérivées) : paramétrage en place (1 008 règles, dérivations de nature et de ligne de service) ; contrôle des combinaisons fait par `resolve_combination` (T-007, voir « Combinaisons de dimensions »).
+- **RG-13** (restriction par entité) : autorisations en place, création obligatoire pour Agence et Interco ; contrôlée à chaque résolution de combinaison (T-007).
+- **RG-15** (Interco `999` par défaut) : appliquée à la résolution de combinaison (T-007).
+- **RG-16** : contrôlée sur chaque valeur retenue à la résolution de combinaison (T-007).
 
 ## Routes API
 
@@ -177,6 +240,8 @@ Les comptes et plans sont identifiés par leur code métier ; les natures par le
 | PUT | `/financial-dimensions/{code}/values/{value}/legal-entities` | Remplace la liste des entités autorisées (`[]` = toutes) | 200 |
 | GET | `/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules` | Les 6 règles du compte, dans l'ordre de la structure | 200 |
 | GET | `/charts-of-accounts/{code}/dimension-rules?dimension=&rule=` | Règles du plan filtrées (ex. `dimension=NatureFlux&rule=REQUIRED`) | 200 |
+| POST | `/legal-entities/{code}/dimension-combinations` | Corps `{"account": "706100", "dimensions": {"Agence": "PAR", ...}}` : valide la combinaison pour l'entité et l'enregistre. `?dry_run=true` valide sans enregistrer. Réponse : `display_value`, `account`, `dimensions` (dimension, valeur, provenance). Erreurs : 422 avec toutes les violations. Entité de l'URL absente : `REF-NOT-FOUND` (404) | 201 si créée, 200 si existante ou `dry_run` |
+| GET | `/charts-of-accounts/{code}/dimension-combinations/{display_value}` | Lit une combinaison enregistrée du plan (valeurs par dimension, sans provenance). Absente : `REF-NOT-FOUND` (404) | 200 |
 
 Notes :
 
@@ -185,7 +250,8 @@ Notes :
 
 ## Hors périmètre à ce stade
 
-- Validation des combinaisons, dérivations à la saisie et valeur par défaut Interco à la saisie (T-007).
+- Lignes de journal et origine des écritures : saisie manuelle, contrôle RG-04 selon l'origine, entité active à la validation (T-009 / T-010).
+- Désactivation ou suppression de combinaisons : non prévues, les combinaisons sont immuables.
 - Modification des règles d'axes par l'API ; création de dimension.
 - Suppression de comptes ou de natures ; modification de la nature, du type ou des indicateurs de contrôle par l'API.
 - Ledgers et calendriers de démonstration (T-012).
@@ -193,5 +259,6 @@ Notes :
 
 ## Historique
 
+- T-007 (18/12/2026) : combinaisons de dimensions (`dimension_combination`, migration 0007), résolution avec règles d'axes, dérivations, valeur par défaut, entités autorisées et erreurs groupées ; routes des combinaisons ; triggers d'immuabilité. Structurante : en revue, en attente de validation.
 - T-006 (18/12/2026) : dimensions financières, valeurs, entités autorisées, règles d'axes (1 008), chargement `load_financial_dimensions`, routes dimensions. Structurante : en revue, en attente de validation.
 - T-005 (18/12/2026) : plan de comptes, natures de reporting, comptes principaux, ledger (paramètres comptables de l'entité), chargement du référentiel. Structurante : en attente de validation. Décision : ADR-003.

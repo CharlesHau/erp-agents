@@ -267,3 +267,60 @@ class AccountDimensionRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     main_account: Mapped[MainAccount] = relationship()
     dimension: Mapped[FinancialDimension] = relationship()
     value: Mapped[DimensionValue | None] = relationship()
+
+
+class DimensionCombination(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Combinaison validee compte + valeurs de dimensions (immuable une fois creee)."""
+
+    __tablename__ = "dimension_combination"
+    __table_args__ = (
+        # Une combinaison appartient a son compte (deux plans peuvent partager un numero).
+        UniqueConstraint(
+            "main_account_id", "display_value",
+            name="uq_dimension_combination_account_display_value",
+        ),
+        # 7 segments (compte + 6 dimensions), axe absent = segment vide.
+        CheckConstraint(
+            "display_value ~ '^[0-9]{6}(-[A-Z0-9_]*){6}$'",
+            name="display_value_format",
+        ),
+    )
+
+    main_account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("main_account.id"),
+        nullable=False,
+        index=True,
+    )
+    display_value: Mapped[str] = mapped_column(String(200), nullable=False)
+
+    main_account: Mapped[MainAccount] = relationship()
+    # Sans ordre garanti : le service trie selon FinancialDimension.display_order.
+    values: Mapped[list["DimensionCombinationValue"]] = relationship(
+        back_populates="combination"
+    )
+
+
+class DimensionCombinationValue(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "dimension_combination_value"
+    __table_args__ = (
+        UniqueConstraint(
+            "combination_id",
+            "dimension_id",
+            name="uq_dimension_combination_value_combination_dimension",
+        ),
+    )
+
+    combination_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("dimension_combination.id"), nullable=False
+    )
+    dimension_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("financial_dimension.id"), nullable=False, index=True
+    )
+    dimension_value_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("dimension_value.id"), nullable=False, index=True
+    )
+
+    combination: Mapped[DimensionCombination] = relationship(back_populates="values")
+    dimension: Mapped[FinancialDimension] = relationship()
+    dimension_value: Mapped[DimensionValue] = relationship()

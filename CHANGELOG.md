@@ -29,6 +29,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Entités autorisées par valeur de dimension : une agence ou un code Interco se crée toujours avec ses entités autorisées.
 - Structure de compte : une règle d'axe par compte et par dimension (obligatoire, facultatif, interdit, fixé, dérivé), consultable par l'API.
 - Impossible de désactiver une valeur dont dépend le paramétrage (règle d'axe, valeur dérivée, valeur par défaut).
+- Contrôle des combinaisons de dimensions : pour un compte et une entité, le système applique les règles d'axes du compte, dérive la nature de reporting et la ligne de service, renseigne l'Interco `999` par défaut et refuse les valeurs non autorisées pour l'entité.
+- Toutes les erreurs d'une combinaison sont renvoyées d'un coup, chacune avec son code de règle et le champ concerné.
+- Les combinaisons validées sont enregistrées une seule fois, réutilisées, et ne peuvent plus être modifiées ni supprimées.
+- Validation à blanc d'une combinaison, sans rien enregistrer (`dry_run`).
 
 ### Modifié
 

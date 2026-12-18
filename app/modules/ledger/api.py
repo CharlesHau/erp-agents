@@ -2,8 +2,12 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.modules.ledger import dimensions as combos
 from app.modules.ledger import services
 from app.modules.ledger.schemas import (
+    CombinationValueOut,
+    DimensionCombinationIn,
+    DimensionCombinationOut,
     ChartOfAccountsCreate,
     ChartOfAccountsOut,
     DimensionRuleOut,
@@ -348,3 +352,45 @@ def chart_rules(
     session: Session = Depends(get_session),
 ):
     return [_rule_out(r) for r in services.list_chart_rules(session, code, dimension, rule)]
+
+
+def _combination_out(r: combos.ResolvedCombination) -> DimensionCombinationOut:
+    return DimensionCombinationOut(
+        display_value=r.display_value,
+        account=r.account_number,
+        dimensions=[CombinationValueOut(dimension=d, value=v, source=src) for d, v, src in r.values],
+    )
+
+
+@router.post(
+    "/legal-entities/{code}/dimension-combinations",
+    response_model=DimensionCombinationOut,
+    status_code=201,
+    tags=["dimension-combinations"],
+)
+def resolve_combination(
+    code: str,
+    body: DimensionCombinationIn,
+    response: Response,
+    dry_run: bool = False,
+    session: Session = Depends(get_session),
+):
+    from app.modules.foundation import services as foundation
+
+    foundation.read_legal_entity(session, code)  # 404 si l'entité de l'URL est inconnue
+    result = combos.resolve_combination(
+        session, code, body.account, body.dimensions, persist=not dry_run
+    )
+    if not result.created:
+        response.status_code = 200
+    return _combination_out(result)
+
+
+@router.get(
+    "/charts-of-accounts/{code}/dimension-combinations/{display_value}",
+    response_model=DimensionCombinationOut,
+    tags=["dimension-combinations"],
+)
+def get_combination(code: str, display_value: str, session: Session = Depends(get_session)):
+    services.read_chart_of_accounts(session, code)  # 404 si le plan est inconnu
+    return _combination_out(combos.read_combination(session, code, display_value))
