@@ -1,6 +1,6 @@
 # Module Grand livre (`ledger`)
 
-État au 18/12/2026, à l'issue de T-005 (en attente de validation).
+État au 18/12/2026, à l'issue de T-006 (en revue : structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`.
 
 Périmètre général des règles de gestion : `docs/specs/00-cadrage.md` (§5). Contenu du référentiel (plan de comptes, natures, indicateurs de contrôle) : `docs/specs/01-plan-de-comptes-et-dimensions.md`. Conventions d'erreurs : ADR-001. Rattachement de l'entité au plan de comptes et au calendrier : ADR-003. Statut des périodes : `docs/modules/foundation.md`.
 
@@ -80,12 +80,77 @@ Le plan `PCG-CABINET` et ses natures sont chargés depuis `data/referentiel/` (f
 - Il renvoie, par type d'objet, le nombre de lignes `created`, `updated` et `unchanged`.
 - Limite : un compte retiré du CSV n'est pas désactivé à ce stade (T-012).
 
+## Dimensions financières
+
+Les écritures sont analysées selon six dimensions. Le paramétrage (dimensions, valeurs, entités autorisées, règles d'axes) vient du référentiel et est chargé par `scripts/load_financial_dimensions.py`. Ordre de la structure : contenu de `data/referentiel/dimensions.csv` et spec 01 §3.2.
+
+| Ordre | Dimension | Contenu |
+|---|---|---|
+| 1 | `Agence` | 13 agences, chacune rattachée à une entité. |
+| 2 | `NatureReporting` | Les 40 natures de reporting, dont 7 en-têtes. |
+| 3 | `TypeMission` | 19 types de mission ; chacun a une ligne de service dérivée. |
+| 4 | `LigneService` | 7 lignes de service. |
+| 5 | `NatureFlux` | 10 natures de flux. |
+| 6 | `Interco` | 6 valeurs : `999` (hors groupe) et 5 codes d'entité du groupe. |
+
+### Valeurs et attributs
+
+- Une valeur a un **code** (A-Z, 0-9, `_`, 20 caractères au plus, normalisé en majuscules), un **libellé**, un indicateur **actif** (défaut vrai), un indicateur **en-tête** (défaut faux), un indicateur **valeur par défaut** (au plus une par dimension) et une **valeur dérivée** (uniquement pour `TypeMission` : la ligne de service).
+- Les colonnes descriptives (rôle, part de CA, compte de produit, facturation, méthode d'encours, usage…) sont conservées comme **attributs** de la valeur.
+- Un code de type de mission a pour ligne de service dérivée la valeur dont il commence le code (`CO_TEN` → `CO`). Une dérivation inexistante ou incohérente est refusée.
+- **NatureReporting** : les valeurs sont synchronisées depuis les natures de reporting (même code, même libellé). Elles ne se créent ni ne se modifient par l'API.
+- **Interco** : toute valeur autre que `999` doit correspondre à une entité juridique existante.
+- Par l'API, on peut modifier le libellé, l'activation et les attributs. Le code ne se modifie pas.
+- **Désactivation refusée** (`REF-INVALID`) si la valeur est indispensable au paramétrage : valeur par défaut de sa dimension, cible d'une règle d'axe d'un compte actif, ou valeur dérivée d'une valeur active. Le message indique la raison.
+
+### Entités autorisées
+
+Une valeur peut être restreinte à une liste d'entités (`dimension_value_legal_entity`). **Sans ligne, la valeur est utilisable dans toutes les entités.** Référence : RG-13.
+
+- **Agence et Interco** : la restriction est **obligatoire** à la création par l'API (au moins une entité, sinon `REF-INVALID`). Une entité inconnue renvoie `REF-UNKNOWN`.
+- Au chargement : chaque agence est autorisée dans son entité de rattachement ; chaque code Interco (sauf `999`) est autorisé dans quatre entités partenaires. `999` n'est pas restreint. Soit 33 autorisations au total.
+- **Une entité créée après le chargement n'a aucune agence et seulement Interco `999`** tant qu'on ne lui crée pas ses valeurs. Comportement voulu : fermé par défaut.
+- `PUT .../legal-entities` remplace la liste ; une liste vide rend la valeur utilisable partout. Ce choix n'est pas tracé à ce stade.
+- Le filtre `legal_entity` de la liste des valeurs renvoie les valeurs sans restriction ou autorisées pour cette entité.
+
+### Règles d'axes
+
+Chaque compte principal porte **une règle par dimension** : 168 comptes × 6 dimensions = **1 008 règles**. Elles traduisent les codes de la spec 01 §6.1 :
+
+| Code spec | Règle | Valeur portée |
+|---|---|---|
+| O | `REQUIRED` | — |
+| F | `OPTIONAL` | — |
+| – | `FORBIDDEN` | — |
+| AT | `FIXED` | la valeur imposée (ex. `AT` sur `LigneService` des comptes 708800) |
+| Nature du compte | `DERIVED` (NatureReporting uniquement) | la nature du compte, obligatoirement |
+| O≠AT (colonne ligne de service) | `DERIVED_FROM_TYPE_MISSION` | ligne de service du type de mission ; exige `TypeMission` `REQUIRED` sur le même compte |
+| — | `REQUIRED_EXCLUDING` | valeur exclue ; prévu par le moteur, aucune règle du référentiel actuel ne l'utilise |
+
+Contrôles appliqués au chargement (rien n'est écrit en cas d'erreur) : règle manquante, règle en double, valeur absente de sa dimension, nature du compte différente de la valeur `DERIVED`, compte sans nature dont la règle NatureReporting n'est pas `FORBIDDEN`, `DERIVED_FROM_TYPE_MISSION` mal placé ou sans TypeMission `REQUIRED`.
+
+Les règles sont **en lecture seule** par l'API : elles sont pilotées par la spec 01, comme la nature d'un compte.
+
+### Chargement et rechargement
+
+- Commande : `python scripts/load_financial_dimensions.py`, à lancer **après** le chargement du plan (`load_chart_of_accounts.py`) et la création des entités juridiques. Plan `PCG-CABINET`. Le script affiche le résumé JSON.
+- Idempotent : relancé sans changement, tout est `unchanged`.
+- **Réaligné à chaque chargement** : dimensions, valeurs, attributs, natures, règles d'axes.
+- **Conservé** : les autorisations d'entité, car c'est un paramétrage de l'application. Quand une valeur a des autorisations différentes du CSV, elle est listée dans `entity_authorization_divergences` (format `Dimension/valeur`).
+- Refusé en `REF-UNKNOWN` : plan non chargé, entité citée absente (rien n'est écrit).
+
+### Services de consultation
+
+Le module expose à T-007 deux services de lecture : les règles d'un compte, et la vérification qu'une valeur est utilisable par une entité. Aucune validation de combinaison n'est faite à ce stade (T-007).
+
 ## Règles appliquées
 
 - **RG-16** : une nature en-tête n'est jamais imputable.
 - **RG-19 / CTL-10** : classe 8 et natures HE exclues des états financiers. La contrainte est portée par les contrôles de compte décrits ci-dessus ; l'exclusion effective dans les états est traitée au lot L3.
 - **RG-04 / CTL-07** : un compte à saisie manuelle bloquée ne pourra être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions…), jamais par une écriture directe, afin que chaque écriture soit reliée à son objet de gestion. Le paramétrage existe ; le contrôle à la saisie relève de la validation des écritures (T-010).
 - **RG-03** : sans ledger, l'entité ne peut rien comptabiliser (voir `docs/modules/foundation.md`).
+- **RG-11** (règles d'axes) et **RG-14** (dimensions dérivées) : le paramétrage est en place (1 008 règles, dérivations de nature et de ligne de service). Le contrôle des écritures est fait en T-007.
+- **RG-13** (restriction par entité) : les autorisations sont en place et leur création est obligatoire pour Agence et Interco. Le contrôle à la saisie est fait en T-007.
 
 ## Routes API
 
@@ -104,6 +169,14 @@ Les comptes et plans sont identifiés par leur code métier ; les natures par le
 | GET | `/reporting-natures/{code}` | Lit une nature. Avec `?chart=CODE`, renvoie aussi les comptes du plan rattachés à cette nature | 200 |
 | PUT | `/legal-entities/{code}/ledger` | Crée le ledger de l'entité (`chart_of_accounts`, `fiscal_calendar`). Même valeurs déjà présentes : 200 sans effet. Autres valeurs : `REF-INVALID` | 201 (200 si déjà existant) |
 | GET | `/legal-entities/{code}/ledger` | Lit le ledger de l'entité | 200 |
+| GET | `/financial-dimensions` | Les 6 dimensions dans l'ordre de la structure, avec leur nombre de valeurs | 200 |
+| GET | `/financial-dimensions/{code}/values` | Valeurs triées par code. Filtres optionnels : `is_active`, `legal_entity` (valeurs utilisables par cette entité) | 200 |
+| GET | `/financial-dimensions/{code}/values/{value}` | Une valeur : attributs, valeur dérivée, entités autorisées (liste vide = toutes) | 200 |
+| POST | `/financial-dimensions/{code}/values` | Crée une valeur (`value`, `name`, `attributes`, `derived_value` pour TypeMission, `legal_entities`). Refusé pour NatureReporting. Doublon : `REF-DUPLICATE` | 201 |
+| PATCH | `/financial-dimensions/{code}/values/{value}` | Modifie `name`, `is_active`, `attributes` ; tout autre champ est refusé (`REF-INVALID`) | 200 |
+| PUT | `/financial-dimensions/{code}/values/{value}/legal-entities` | Remplace la liste des entités autorisées (`[]` = toutes) | 200 |
+| GET | `/charts-of-accounts/{code}/main-accounts/{number}/dimension-rules` | Les 6 règles du compte, dans l'ordre de la structure | 200 |
+| GET | `/charts-of-accounts/{code}/dimension-rules?dimension=&rule=` | Règles du plan filtrées (ex. `dimension=NatureFlux&rule=REQUIRED`) | 200 |
 
 Notes :
 
@@ -112,11 +185,13 @@ Notes :
 
 ## Hors périmètre à ce stade
 
-- Dimensions financières et règles d'axes (T-006) ; combinaisons (T-007).
+- Validation des combinaisons, dérivations à la saisie et valeur par défaut Interco à la saisie (T-007).
+- Modification des règles d'axes par l'API ; création de dimension.
 - Suppression de comptes ou de natures ; modification de la nature, du type ou des indicateurs de contrôle par l'API.
 - Ledgers et calendriers de démonstration (T-012).
 - Contrôle des écritures et immuabilité des comptes mouvementés (T-010).
 
 ## Historique
 
+- T-006 (18/12/2026) : dimensions financières, valeurs, entités autorisées, règles d'axes (1 008), chargement `load_financial_dimensions`, routes dimensions. Structurante : en revue, en attente de validation.
 - T-005 (18/12/2026) : plan de comptes, natures de reporting, comptes principaux, ledger (paramètres comptables de l'entité), chargement du référentiel. Structurante : en attente de validation. Décision : ADR-003.

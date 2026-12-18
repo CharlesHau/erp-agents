@@ -94,3 +94,53 @@ class LedgerOut(BaseModel):
     legal_entity: str
     chart_of_accounts: str
     fiscal_calendar: str
+
+
+class FinancialDimensionOut(BaseModel):
+    code: str
+    name: str
+    display_order: int
+    value_count: int
+
+
+class DimensionValueCreate(BaseModel):
+    value: str
+    name: str
+    attributes: dict | None = None
+    derived_value: str | None = None
+    legal_entities: list[str] | None = None  # obligatoire et non vide pour Agence et Interco
+
+
+class DimensionValuePatch(BaseModel):
+    """Seuls name, is_active et attributes sont modifiables ; tout autre champ envoyé
+    (conservé dans `model_extra`) est refusé en REF-INVALID."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: str | None = None
+    is_active: bool | None = None
+    attributes: dict | None = None
+
+
+class DimensionValueOut(BaseModel):
+    dimension: str
+    value: str
+    name: str
+    is_active: bool
+    is_header: bool
+    is_default: bool
+    derived_value: str | None
+    attributes: dict
+    legal_entities: list[str]  # liste vide = toutes les entités
+
+
+class LegalEntitiesPut(BaseModel):
+    legal_entities: list[str]
+
+
+class DimensionRuleOut(BaseModel):
+    chart_of_accounts: str
+    account_number: str
+    dimension: str
+    rule: str
+    value: str | None

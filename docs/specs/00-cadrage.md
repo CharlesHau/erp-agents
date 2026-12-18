@@ -334,6 +334,8 @@ T-012 peut être menée en parallèle de T-008 une fois T-006 terminée ; elle s
 | D-06 | Dépôt hébergé sur **GitHub**. |
 | D-07 | Les entités autorisées se paramètrent **par valeur de dimension**, pour toutes les dimensions (RG-13). Un code Interco peut être utilisé sur sa propre entité si le paramétrage le permet. Paramétrage initial : agence limitée à son entité ; Interco autorisé partout sauf sur sa propre entité. |
 | D-08 | RG-18 (équilibre séparé de la classe 8) et RG-19 (exclusion de la classe 8 et des natures HE des états financiers) validées. |
+| D-09 | Ledger obligatoire pour comptabiliser ; plan de comptes et calendrier immuables (ADR-003). Saisie manuelle paramétrable compte par compte ; un compte bloqué n'est mouvementé que par un module auxiliaire (RG-04). |
+| D-10 | « O≠AT » (spec 01 §6.1) = ligne de service dérivée du type de mission ; la ligne de service AT reste une valeur de secours, jamais dérivée d'un type de mission. Une entité créée après le chargement des dimensions n'a qu'Interco 999 tant qu'on ne lui crée pas ses valeurs. |
 
 ### 10.2 Ouvertes
 

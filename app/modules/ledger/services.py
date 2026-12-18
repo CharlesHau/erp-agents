@@ -3,14 +3,23 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessRuleViolation, BusinessRuleViolations
 from app.modules.foundation import services as foundation
-from app.modules.foundation.models import FiscalCalendar
-from app.modules.ledger.models import ChartOfAccounts, Ledger, MainAccount, ReportingNature
+from app.modules.foundation.models import FiscalCalendar, LegalEntity
+from app.modules.ledger.models import (
+    AccountDimensionRule,
+    ChartOfAccounts,
+    DimensionValue,
+    DimensionValueLegalEntity,
+    FinancialDimension,
+    Ledger,
+    MainAccount,
+    ReportingNature,
+)
 
 ACCOUNT_TYPES = (
     "ASSET",
@@ -653,3 +662,670 @@ def load_chart_of_accounts(
         # Comptes dont la saisie manuelle paramétrée diffère du référentiel (conservée).
         "manual_entry_divergences": sorted(manual_divergences),
     }
+
+
+# --- Dimensions financières (T-006) ----------------------------------------
+
+DIM_NATURE_REPORTING = "NatureReporting"
+DIM_TYPE_MISSION = "TypeMission"
+DIM_LIGNE_SERVICE = "LigneService"
+DIM_INTERCO = "Interco"
+DIM_AGENCE = "Agence"
+INTERCO_OUTSIDE_GROUP = "999"
+RULES = (
+    "REQUIRED",
+    "OPTIONAL",
+    "FORBIDDEN",
+    "FIXED",
+    "REQUIRED_EXCLUDING",
+    "DERIVED",
+    "DERIVED_FROM_TYPE_MISSION",
+)
+_RULES_WITH_VALUE = ("FIXED", "REQUIRED_EXCLUDING", "DERIVED")
+_VALUE_RE = re.compile(r"[A-Z0-9_]{1,20}")
+# Fichier de valeurs -> dimension ; colonnes qui ne vont pas dans `attributes`.
+_VALUE_FILES = (
+    ("Agence", "dim_agence.csv"),
+    (DIM_LIGNE_SERVICE, "dim_ligne_service.csv"),
+    (DIM_TYPE_MISSION, "dim_type_mission.csv"),
+    ("NatureFlux", "dim_nature_flux.csv"),
+    (DIM_INTERCO, "dim_interco.csv"),
+)
+_NON_ATTRIBUTE_COLUMNS = {"value", "name", "is_default", "derived_service_line", "legal_entity"}
+
+
+def _find_dimension(session: Session, code: str) -> FinancialDimension | None:
+    wanted = (code or "").strip().lower()
+    return session.scalar(
+        select(FinancialDimension).where(func.lower(FinancialDimension.code) == wanted)
+    )
+
+
+def _read_dimension(session: Session, code: str) -> FinancialDimension:
+    dim = _find_dimension(session, code)
+    if dim is None:
+        raise _not_found(f"Dimension {code} introuvable.", "dimension")
+    return dim
+
+
+def _unknown_dimension(session: Session, code: str, field: str = "dimension"):
+    dim = _find_dimension(session, code)
+    if dim is None:
+        raise _unknown(f"Dimension {code} inconnue.", field)
+    return dim
+
+
+def _find_value(session: Session, dim: FinancialDimension, value: str) -> DimensionValue | None:
+    return session.scalar(
+        select(DimensionValue).where(
+            DimensionValue.dimension_id == dim.id,
+            DimensionValue.value == (value or "").strip().upper(),
+        )
+    )
+
+
+def check_type_mission_derivation(
+    value: str, derived: DimensionValue | None, derived_dimension_code: str | None = None
+) -> list[BusinessRuleViolation]:
+    """Un type de mission a une ligne de service dérivée dont le code est le préfixe du sien."""
+    out: list[BusinessRuleViolation] = []
+    if derived is None:
+        return [_invalid(f"[type de mission {value}] une ligne de service dérivée est obligatoire.",
+                         "derived_value")]
+    if derived_dimension_code is not None and derived_dimension_code != DIM_LIGNE_SERVICE:
+        out.append(_invalid(
+            f"[type de mission {value}] la valeur dérivée {derived.value} n'est pas une "
+            "ligne de service.", "derived_value"))
+    elif not value.startswith(derived.value):
+        out.append(_invalid(
+            f"[type de mission {value}] le code doit commencer par la ligne de service "
+            f"dérivée {derived.value}.", "derived_value"))
+    return out
+
+
+def load_financial_dimensions(
+    session: Session,
+    coa_code: str,
+    referentiel_dir: Path = Path("data/referentiel"),
+) -> dict:
+    """Charge dimensions, valeurs, entités autorisées et règles d'axes, de façon idempotente.
+
+    Atomique (savepoint), contrôles accumulés. Le plan `coa_code` doit être chargé et toutes
+    les entités citées doivent exister (REF-UNKNOWN). Les entités autorisées sont un
+    paramétrage de l'application : une valeur déjà présente conserve les siennes, les écarts
+    avec le CSV sont listés. Les règles d'axes sont réalignées sur le référentiel.
+    """
+    referentiel_dir = Path(referentiel_dir)
+    dim_rows = _read_csv(referentiel_dir / "dimensions.csv")
+    value_rows = {dim: _read_csv(referentiel_dir / f) for dim, f in _VALUE_FILES}
+    entity_rows = _read_csv(referentiel_dir / "dimension_value_entities.csv")
+    rule_rows = _read_csv(referentiel_dir / "account_dimension_rules.csv")
+    coa_code = _normalize_chart_code(coa_code)
+
+    dim_sum, val_sum, ent_sum, rule_sum = _Counter(), _Counter(), _Counter(), _Counter()
+    divergences: list[str] = []
+    errors: list[BusinessRuleViolation] = []
+    with session.begin_nested():
+        chart = _find_chart(session, coa_code)
+        if chart is None:
+            raise _unknown(f"Plan de comptes {coa_code} inconnu : le charger d'abord.",
+                           "chart_of_accounts")
+        accounts = {
+            a.account_number: a
+            for a in session.scalars(
+                select(MainAccount).where(MainAccount.chart_of_accounts_id == chart.id)
+            )
+        }
+        if not accounts:
+            raise _unknown(f"Le plan {coa_code} ne contient aucun compte : le charger d'abord.",
+                           "chart_of_accounts")
+        entities = {e.code: e for e in session.scalars(select(LegalEntity))}
+
+        # 1. Dimensions.
+        dims = {d.code: d for d in session.scalars(select(FinancialDimension))}
+        for row in dim_rows:
+            code = (row.get("code") or "").strip()
+            try:
+                order = int((row.get("order") or "").strip())
+            except ValueError:
+                order = 0
+            if not code or len(code) > 30 or not _cell(row, "name") or not 1 <= order <= 6:
+                errors.append(_invalid(f"[dimension {code}] code, libellé ou ordre invalide.",
+                                       "code"))
+                continue
+            values = dict(name=_cell(row, "name"), display_order=order)
+            obj = dims.get(code)
+            if obj is None:
+                obj = FinancialDimension(code=code, **values)
+                session.add(obj)
+                dim_sum["created"] += 1
+                dims[code] = obj
+            else:
+                _apply(obj, values, dim_sum)
+        session.flush()
+        for dim_code in [d for d, _ in _VALUE_FILES] + [DIM_NATURE_REPORTING]:
+            if dim_code not in dims:
+                errors.append(_unknown(f"Dimension {dim_code} absente de dimensions.csv.",
+                                       "dimension"))
+        if errors:
+            raise BusinessRuleViolations(errors)
+
+        # 2. Valeurs.
+        existing = {
+            (v.dimension_id, v.value): v for v in session.scalars(select(DimensionValue))
+        }
+        by_dim: dict[str, dict[str, DimensionValue]] = {c: {} for c in dims}
+        for (dim_id, _), v in existing.items():
+            code = next(c for c, d in dims.items() if d.id == dim_id)
+            by_dim[code][v.value] = v
+        created_values: set[tuple[str, str]] = set()
+        csv_values: set[tuple[str, str]] = set()
+
+        def upsert_value(dim_code: str, value: str, values: dict) -> DimensionValue:
+            obj = by_dim[dim_code].get(value)
+            if obj is None:
+                obj = DimensionValue(dimension_id=dims[dim_code].id, value=value, **values)
+                session.add(obj)
+                val_sum["created"] += 1
+                by_dim[dim_code][value] = obj
+                created_values.add((dim_code, value))
+            else:
+                _apply(obj, values, val_sum)
+            return obj
+
+        for dim_code, _file in _VALUE_FILES:
+            seen: set[str] = set()
+            defaults = 0
+            for row in value_rows[dim_code]:
+                value = (row.get("value") or "").strip()
+                label = f"[{dim_code} {value}] "
+                n_before = len(errors)
+                is_default = _csv_bool(row, "is_default", label, errors)
+                defaults += is_default
+                if not _VALUE_RE.fullmatch(value) or not _cell(row, "name"):
+                    errors.append(_invalid(f"{label}code ou libellé invalide.", "value"))
+                if value in seen:
+                    errors.append(_duplicate(f"{label}valeur en double dans le CSV."))
+                seen.add(value)
+                csv_values.add((dim_code, value))
+                if dim_code == DIM_INTERCO and value != INTERCO_OUTSIDE_GROUP and (
+                    value not in entities
+                ):
+                    errors.append(_unknown(
+                        f"{label}ne correspond à aucune entité juridique.", "value"))
+                derived_code = _cell(row, "derived_service_line")
+                if dim_code == DIM_TYPE_MISSION and derived_code is None:
+                    errors.append(_invalid(
+                        f"{label}ligne de service dérivée obligatoire.", "derived_value"))
+                if len(errors) > n_before:
+                    continue
+                derived_id = None
+                if derived_code:
+                    derived = by_dim[DIM_LIGNE_SERVICE].get(derived_code)
+                    if derived is None:
+                        errors.append(_unknown(f"{label}ligne de service {derived_code} inconnue.",
+                                               "derived_value"))
+                        continue
+                    n_derived = len(errors)
+                    errors += check_type_mission_derivation(value, derived)
+                    if len(errors) > n_derived:
+                        continue
+                    derived_id = derived.id
+                attributes = {
+                    k: v.strip() for k, v in row.items()
+                    if k and k not in _NON_ATTRIBUTE_COLUMNS and v and v.strip()
+                }
+                obj = upsert_value(dim_code, value, dict(
+                    name=_cell(row, "name"), is_default=is_default, attributes=attributes,
+                    derived_value_id=derived_id,
+                ))
+            if defaults > 1:
+                errors.append(_invalid(
+                    f"La dimension {dim_code} a plusieurs valeurs par défaut.", "is_default"))
+            session.flush()
+
+        # Natures de reporting : synchronisées depuis reporting_nature.
+        for nature in session.scalars(select(ReportingNature).order_by(ReportingNature.code)):
+            upsert_value(DIM_NATURE_REPORTING, nature.code,
+                         dict(name=nature.name, is_header=nature.is_header))
+        session.flush()
+
+        # 3. Entités autorisées.
+        wanted: dict[tuple[str, str], set[str]] = {}
+        for row in entity_rows:
+            dim_code = (row.get("dimension") or "").strip()
+            value = (row.get("value") or "").strip()
+            entity_code = (row.get("legal_entity") or "").strip()
+            label = f"[autorisation {dim_code}/{value}/{entity_code}] "
+            if value not in by_dim.get(dim_code, {}):
+                if (dim_code, value) not in csv_values:  # sinon déjà signalée plus haut
+                    errors.append(_unknown(f"{label}valeur inconnue.", "value"))
+                continue
+            if entity_code not in entities:
+                errors.append(_unknown(f"{label}entité {entity_code} inexistante.",
+                                       "legal_entity"))
+                continue
+            wanted.setdefault((dim_code, value), set()).add(entity_code)
+        for row in value_rows[DIM_AGENCE]:
+            value = (row.get("value") or "").strip()
+            home = (row.get("legal_entity") or "").strip()
+            if value and home in entities and home not in wanted.get((DIM_AGENCE, value), set()):
+                errors.append(_invalid(
+                    f"[agence {value}] l'entité de rattachement {home or '(vide)'} de "
+                    "dim_agence.csv ne figure pas dans ses autorisations de "
+                    "dimension_value_entities.csv.", "legal_entity"))
+        current: dict[object, set[str]] = {}
+        for link in session.scalars(select(DimensionValueLegalEntity)):
+            current.setdefault(link.dimension_value_id, set()).add(link.legal_entity_id)
+        code_by_entity_id = {e.id: c for c, e in entities.items()}
+        for dim_code, values in by_dim.items():
+            for value, obj in values.items():
+                csv_set = wanted.get((dim_code, value), set())
+                if (dim_code, value) in created_values:
+                    for entity_code in sorted(csv_set):
+                        session.add(DimensionValueLegalEntity(
+                            dimension_value_id=obj.id,
+                            legal_entity_id=entities[entity_code].id))
+                        ent_sum["created"] += 1
+                    continue
+                db_set = {code_by_entity_id[i] for i in current.get(obj.id, set())
+                          if i in code_by_entity_id}
+                ent_sum["unchanged"] += len(db_set)
+                if db_set != csv_set:
+                    divergences.append(f"{dim_code}/{value}")
+
+        # 4. Règles d'axes.
+        existing_rules = {
+            (r.main_account_id, r.dimension_id): r
+            for r in session.scalars(
+                select(AccountDimensionRule).where(
+                    AccountDimensionRule.main_account_id.in_([a.id for a in accounts.values()])
+                )
+            )
+        }
+        parsed: dict[tuple[str, str], tuple[str, DimensionValue | None]] = {}
+        for row in rule_rows:
+            number = (row.get("account_number") or "").strip()
+            dim_code = (row.get("dimension") or "").strip()
+            rule = (row.get("rule") or "").strip()
+            value_code = _cell(row, "value")
+            label = f"[règle {number}/{dim_code}] "
+            account = accounts.get(number)
+            if account is None:
+                errors.append(_unknown(f"{label}compte absent du plan {coa_code}.",
+                                       "account_number"))
+                continue
+            if dim_code not in dims:
+                errors.append(_unknown(f"{label}dimension inconnue.", "dimension"))
+                continue
+            if rule not in RULES:
+                errors.append(_invalid(f"{label}règle inconnue : {rule!r}.", "rule"))
+                continue
+            if (number, dim_code) in parsed:
+                errors.append(_duplicate(f"{label}règle en double dans le CSV."))
+                continue
+            value_obj = None
+            if rule in _RULES_WITH_VALUE:
+                value_obj = by_dim[dim_code].get(value_code or "")
+                if value_obj is None:
+                    errors.append(_unknown(
+                        f"{label}valeur {value_code!r} absente de la dimension {dim_code}.",
+                        "value"))
+                    continue
+            elif value_code:
+                errors.append(_invalid(f"{label}la règle {rule} n'admet pas de valeur.", "value"))
+                continue
+            parsed[(number, dim_code)] = (rule, value_obj)
+        listed = {
+            ((r.get("account_number") or "").strip(), (r.get("dimension") or "").strip())
+            for r in rule_rows
+        }  # lignes présentes (une ligne invalide est déjà signalée)
+        for number, account in accounts.items():
+            label_acc = f"[compte {number}] "
+            rules_of = {d: parsed.get((number, d)) for d in dims}
+            missing = [d for d, r in rules_of.items() if r is None and (number, d) not in listed]
+            if missing:
+                errors.append(_invalid(
+                    f"{label_acc}règle manquante pour : {', '.join(missing)}.", "rule"))
+            nature_code = account.reporting_nature.code if account.reporting_nature else None
+            for dim_code, r in rules_of.items():
+                if r is None:
+                    continue
+                rule, value_obj = r
+                label = f"[règle {number}/{dim_code}] "
+                if rule == "DERIVED":
+                    if dim_code != DIM_NATURE_REPORTING:
+                        errors.append(_invalid(
+                            f"{label}DERIVED n'est permis que sur {DIM_NATURE_REPORTING}.",
+                            "rule"))
+                    elif value_obj.value != nature_code:
+                        errors.append(_invalid(
+                            f"{label}la valeur dérivée doit être la nature du compte "
+                            f"({nature_code}), pas {value_obj.value}.", "value"))
+                if dim_code == DIM_NATURE_REPORTING and nature_code is None and (
+                    rule != "FORBIDDEN"
+                ):
+                    errors.append(_invalid(
+                        f"{label}un compte sans nature de reporting doit être FORBIDDEN.",
+                        "rule"))
+                if dim_code == DIM_NATURE_REPORTING and nature_code is not None and not (
+                    rule == "DERIVED" and value_obj is not None and value_obj.value == nature_code
+                ):
+                    errors.append(_invalid(
+                        f"[compte {number}] la nature {nature_code} doit être dérivée du compte "
+                        f"(règle DERIVED de valeur {nature_code}) : RG-14.", "rule"))
+                if rule == "DERIVED_FROM_TYPE_MISSION":
+                    tm = rules_of.get(DIM_TYPE_MISSION)
+                    if dim_code != DIM_LIGNE_SERVICE:
+                        errors.append(_invalid(
+                            f"{label}DERIVED_FROM_TYPE_MISSION n'est permis que sur "
+                            f"{DIM_LIGNE_SERVICE}.", "rule"))
+                    elif tm is None or tm[0] != "REQUIRED":
+                        errors.append(_invalid(
+                            f"{label}exige la règle {DIM_TYPE_MISSION} REQUIRED sur le même "
+                            "compte.", "rule"))
+        if errors:
+            raise BusinessRuleViolations(errors)
+        for (number, dim_code), (rule, value_obj) in parsed.items():
+            account, dim = accounts[number], dims[dim_code]
+            values = dict(rule=rule, value_id=value_obj.id if value_obj else None)
+            obj = existing_rules.get((account.id, dim.id))
+            if obj is None:
+                session.add(AccountDimensionRule(
+                    main_account_id=account.id, dimension_id=dim.id, **values))
+                rule_sum["created"] += 1
+            else:
+                _apply(obj, values, rule_sum)
+        session.flush()
+    return {
+        "financial_dimensions": dict(dim_sum),
+        "dimension_values": dict(val_sum),
+        "entity_authorizations": dict(ent_sum),
+        "account_dimension_rules": dict(rule_sum),
+        # Valeurs dont les entités autorisées (paramétrage conservé) diffèrent du référentiel.
+        "entity_authorization_divergences": sorted(divergences),
+    }
+
+
+# --- Consultation et gestion des valeurs (T-006) ---------------------------
+
+def list_dimensions(session: Session) -> list[tuple[FinancialDimension, int]]:
+    """Les dimensions dans l'ordre de la structure, avec leur nombre de valeurs."""
+    rows = session.execute(
+        select(FinancialDimension, func.count(DimensionValue.id))
+        .outerjoin(DimensionValue, DimensionValue.dimension_id == FinancialDimension.id)
+        .group_by(FinancialDimension.id)
+        .order_by(FinancialDimension.display_order)
+    )
+    return [(d, n) for d, n in rows]
+
+
+def _legal_entity_codes(session: Session, value: DimensionValue) -> list[str]:
+    return sorted(session.scalars(
+        select(LegalEntity.code)
+        .join(DimensionValueLegalEntity, DimensionValueLegalEntity.legal_entity_id == LegalEntity.id)
+        .where(DimensionValueLegalEntity.dimension_value_id == value.id)
+    ))
+
+
+def list_dimension_values(
+    session: Session,
+    dimension_code: str,
+    is_active: bool | None = None,
+    legal_entity: str | None = None,
+) -> list[DimensionValue]:
+    dim = _read_dimension(session, dimension_code)
+    stmt = select(DimensionValue).where(DimensionValue.dimension_id == dim.id)
+    if is_active is not None:
+        stmt = stmt.where(DimensionValue.is_active == is_active)
+    if legal_entity is not None:
+        entity = _entity_or_unknown(session, legal_entity)
+        restricted = select(DimensionValueLegalEntity.dimension_value_id)
+        allowed = select(DimensionValueLegalEntity.dimension_value_id).where(
+            DimensionValueLegalEntity.legal_entity_id == entity.id
+        )
+        stmt = stmt.where(DimensionValue.id.not_in(restricted) | DimensionValue.id.in_(allowed))
+    return list(session.scalars(stmt.order_by(DimensionValue.value)))
+
+
+def read_dimension_value(session: Session, dimension_code: str, value: str) -> DimensionValue:
+    dim = _read_dimension(session, dimension_code)
+    obj = _find_value(session, dim, value)
+    if obj is None:
+        raise _not_found(f"Valeur {value} introuvable dans la dimension {dim.code}.", "value")
+    return obj
+
+
+def create_dimension_value(
+    session: Session,
+    dimension_code: str,
+    value: str,
+    name: str,
+    attributes: dict | None = None,
+    derived_value: str | None = None,
+    legal_entities: Iterable[str] | None = None,
+) -> DimensionValue:
+    """Crée une valeur et ses entités autorisées dans la même transaction. Pour Agence et
+    Interco, les entités sont obligatoires (RG-13 fail-closed) ; ailleurs, absentes = toutes."""
+    dim = _read_dimension(session, dimension_code)
+    value = (value or "").strip().upper()
+    name = (name or "").strip()
+    violations: list[BusinessRuleViolation] = []
+    if dim.code == DIM_NATURE_REPORTING:
+        violations.append(_invalid(
+            "Les valeurs NatureReporting viennent de la table des natures de reporting : "
+            "non créables ici.", "dimension"))
+    if not _VALUE_RE.fullmatch(value):
+        violations.append(_invalid(
+            "Le code valeur doit comporter 1 à 20 caractères (A-Z, 0-9, _).", "value"))
+    if dim.code == DIM_INTERCO and _VALUE_RE.fullmatch(value) and (
+        value != INTERCO_OUTSIDE_GROUP
+        and session.scalar(select(LegalEntity.id).where(LegalEntity.code == value)) is None
+    ):
+        violations.append(_unknown(
+            f"Le code Interco {value} ne correspond à aucune entité juridique.", "value"))
+    if not name:
+        violations.append(_invalid("Le libellé est obligatoire.", "name"))
+    codes = {(c or "").strip().upper() for c in (legal_entities or [])}
+    entity_objs: dict[str, LegalEntity] = {}
+    if legal_entities is None or not codes:
+        if dim.code in (DIM_AGENCE, DIM_INTERCO):
+            violations.append(_invalid(
+                f"Une valeur {dim.code} doit être restreinte à au moins une entité "
+                "juridique dès sa création.", "legal_entities"))
+    if codes:
+        entity_objs = {e.code: e for e in session.scalars(
+            select(LegalEntity).where(LegalEntity.code.in_(codes)))}
+        violations += [_unknown(f"Entité juridique {c} inconnue.", "legal_entities")
+                       for c in sorted(codes - set(entity_objs))]
+    derived = None
+    derived_code = _clean(derived_value)
+    if dim.code == DIM_TYPE_MISSION:
+        if derived_code is None:
+            violations.append(_invalid(
+                "La ligne de service dérivée est obligatoire pour un type de mission.",
+                "derived_value"))
+        else:
+            ls_dim = _find_dimension(session, DIM_LIGNE_SERVICE)
+            derived = _find_value(session, ls_dim, derived_code) if ls_dim else None
+            if derived is None:
+                violations.append(_unknown(
+                    f"Ligne de service {derived_code} inconnue.", "derived_value"))
+            elif _VALUE_RE.fullmatch(value):
+                violations += check_type_mission_derivation(value, derived)
+    elif derived_code is not None:
+        violations.append(_invalid(
+            "La valeur dérivée n'est permise que pour un type de mission.", "derived_value"))
+    _raise(violations)
+    dup_msg = f"La valeur {value} existe déjà dans la dimension {dim.code}."
+    if _find_value(session, dim, value):
+        raise _duplicate(dup_msg)
+    obj = DimensionValue(
+        dimension_id=dim.id,
+        value=value,
+        name=name,
+        derived_value_id=derived.id if derived else None,
+        attributes=dict(attributes or {}),
+    )
+    try:
+        with session.begin_nested():
+            session.add(obj)
+            session.flush()
+            for code in sorted(codes):
+                session.add(DimensionValueLegalEntity(
+                    dimension_value_id=obj.id, legal_entity_id=entity_objs[code].id))
+    except IntegrityError:
+        raise _duplicate(dup_msg) from None
+    session.expire(obj, ["legal_entities"])
+    obj.dimension, obj.derived_value = dim, derived
+    return obj
+
+
+def _deactivation_blockers(session: Session, obj: DimensionValue) -> list[BusinessRuleViolation]:
+    """Raisons pour lesquelles la valeur est indispensable au paramétrage (R4)."""
+    reasons: list[str] = []
+    if obj.is_default:
+        reasons.append("c'est la valeur par défaut de sa dimension")
+    n_rules = session.scalar(
+        select(func.count()).select_from(AccountDimensionRule)
+        .join(MainAccount, MainAccount.id == AccountDimensionRule.main_account_id)
+        .where(AccountDimensionRule.value_id == obj.id, MainAccount.is_active.is_(True),
+               AccountDimensionRule.rule.in_(_RULES_WITH_VALUE))
+    )
+    if n_rules:
+        reasons.append(f"elle est la cible d'une règle d'axe de {n_rules} compte(s) actif(s)")
+    n_derived = session.scalar(
+        select(func.count()).select_from(DimensionValue)
+        .where(DimensionValue.derived_value_id == obj.id, DimensionValue.is_active.is_(True))
+    )
+    if n_derived:
+        reasons.append(f"elle est la valeur dérivée de {n_derived} valeur(s) active(s)")
+    if not reasons:
+        return []
+    return [_invalid(f"La valeur {obj.value} ne peut pas être désactivée : "
+                     + " ; ".join(reasons) + ".", "is_active")]
+
+
+def update_dimension_value(
+    session: Session,
+    dimension_code: str,
+    value: str,
+    name: str | None = None,
+    is_active: bool | None = None,
+    attributes: dict | None = None,
+    other_fields: Iterable[str] = (),
+) -> DimensionValue:
+    obj = read_dimension_value(session, dimension_code, value)
+    violations = [
+        _invalid(f"Le champ {f} n'est pas modifiable.", f) for f in sorted(set(other_fields))
+    ]
+    new_name = None
+    if name is not None:
+        new_name = name.strip()
+        if not new_name:
+            violations.append(_invalid("Le libellé est obligatoire.", "name"))
+    if obj.dimension.code == DIM_NATURE_REPORTING:
+        violations.append(_invalid(
+            "Les valeurs NatureReporting sont gérées par les natures de reporting : "
+            "non modifiables ici.", "dimension"))
+    if is_active is False and obj.is_active:
+        violations += _deactivation_blockers(session, obj)
+    _raise(violations)
+    if new_name is not None:
+        obj.name = new_name
+    if is_active is not None:
+        obj.is_active = is_active
+    if attributes is not None:
+        obj.attributes = dict(attributes)
+    session.flush()
+    return obj
+
+
+def _entity_or_unknown(session: Session, code: str) -> LegalEntity:
+    entity = session.scalar(
+        select(LegalEntity).where(LegalEntity.code == (code or "").strip().upper())
+    )
+    if entity is None:
+        raise _unknown(f"Entité juridique {code} inconnue.", "legal_entity")
+    return entity
+
+
+def set_value_legal_entities(
+    session: Session, dimension_code: str, value: str, entity_codes: Iterable[str]
+) -> DimensionValue:
+    """Remplace l'ensemble des entités autorisées (liste vide = toutes). Rien n'est modifié
+    si une entité est inconnue."""
+    obj = read_dimension_value(session, dimension_code, value)
+    codes = {(c or "").strip().upper() for c in entity_codes}
+    found = {e.code: e for e in session.scalars(select(LegalEntity).where(LegalEntity.code.in_(codes)))}
+    _raise([_unknown(f"Entité juridique {c} inconnue.", "legal_entities")
+            for c in sorted(codes - set(found))])
+    with session.begin_nested():
+        session.execute(delete(DimensionValueLegalEntity).where(
+            DimensionValueLegalEntity.dimension_value_id == obj.id))
+        for code in sorted(codes):
+            session.add(DimensionValueLegalEntity(
+                dimension_value_id=obj.id, legal_entity_id=found[code].id))
+    session.expire(obj, ["legal_entities"])
+    return obj
+
+
+def get_account_rules(
+    session: Session, chart_code: str, account_number: str
+) -> dict[str, AccountDimensionRule]:
+    """Les règles d'axes du compte, par code de dimension, dans l'ordre de la structure."""
+    chart = _find_chart(session, (chart_code or "").strip().upper())
+    if chart is None:
+        raise _unknown(f"Plan de comptes {chart_code} inconnu.", "chart_of_accounts")
+    account = _find_account(session, chart, account_number)
+    if account is None:
+        raise _unknown(f"Compte {account_number} inconnu dans le plan {chart.code}.",
+                       "account_number")
+    rules = session.scalars(
+        select(AccountDimensionRule)
+        .join(FinancialDimension, FinancialDimension.id == AccountDimensionRule.dimension_id)
+        .where(AccountDimensionRule.main_account_id == account.id)
+        .order_by(FinancialDimension.display_order)
+    )
+    return {r.dimension.code: r for r in rules}
+
+
+def list_chart_rules(
+    session: Session,
+    chart_code: str,
+    dimension: str | None = None,
+    rule: str | None = None,
+) -> list[AccountDimensionRule]:
+    chart = read_chart_of_accounts(session, chart_code)
+    stmt = (
+        select(AccountDimensionRule)
+        .join(MainAccount, MainAccount.id == AccountDimensionRule.main_account_id)
+        .join(FinancialDimension, FinancialDimension.id == AccountDimensionRule.dimension_id)
+        .where(MainAccount.chart_of_accounts_id == chart.id)
+    )
+    if dimension is not None:
+        stmt = stmt.where(FinancialDimension.id == _unknown_dimension(session, dimension).id)
+    if rule is not None:
+        wanted = rule.strip().upper()
+        if wanted not in RULES:
+            raise _invalid(f"Règle inconnue : {rule!r}.", "rule")
+        stmt = stmt.where(AccountDimensionRule.rule == wanted)
+    return list(session.scalars(
+        stmt.order_by(MainAccount.account_number, FinancialDimension.display_order)
+    ))
+
+
+def is_value_allowed_for_entity(
+    session: Session, dimension_code: str, value: str, entity_code: str
+) -> bool:
+    """Vrai si la valeur est utilisable par l'entité (aucune autorisation = toutes)."""
+    dim = _unknown_dimension(session, dimension_code)
+    obj = _find_value(session, dim, value)
+    if obj is None:
+        raise _unknown(f"Valeur {value} inconnue dans la dimension {dim.code}.", "value")
+    entity = _entity_or_unknown(session, entity_code)
+    links = set(session.scalars(
+        select(DimensionValueLegalEntity.legal_entity_id).where(
+            DimensionValueLegalEntity.dimension_value_id == obj.id)
+    ))
+    return not links or entity.id in links

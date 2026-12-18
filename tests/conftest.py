@@ -70,3 +70,33 @@ def loaded_chart(db_session):
     )
     db_session.flush()
     return summary
+
+
+@pytest.fixture
+def five_entities(client):
+    """Devises EUR/CHF et les 5 entités du groupe (FR01, FR02, BE01, LU01 en EUR ; CH01 en CHF)."""
+    for code, name in (("EUR", "Euro"), ("CHF", "Franc suisse")):
+        r = client.post("/currencies", json={"code": code, "name": name, "decimals": 2})
+        assert r.status_code == 201, r.text
+    for code, country, cur in (
+        ("FR01", "FR", "EUR"), ("FR02", "FR", "EUR"), ("BE01", "BE", "EUR"),
+        ("LU01", "LU", "EUR"), ("CH01", "CH", "CHF"),
+    ):
+        r = client.post("/legal-entities", json={
+            "code": code, "name": f"Entité {code}", "country_code": country,
+            "accounting_currency": cur})
+        assert r.status_code == 201, r.text
+
+
+@pytest.fixture
+def loaded_dimensions(db_session, five_entities, loaded_chart):
+    """Devises, 5 entités, plan PCG-CABINET chargé, puis dimensions/valeurs/autorisations/
+    règles d'axes chargées (T-006). Retourne le résumé du chargement."""
+    from pathlib import Path
+
+    from app.modules.ledger.services import load_financial_dimensions
+
+    root = Path(__file__).resolve().parent.parent
+    summary = load_financial_dimensions(db_session, "PCG-CABINET", root / "data" / "referentiel")
+    db_session.flush()
+    return summary
