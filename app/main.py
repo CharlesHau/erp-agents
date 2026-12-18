@@ -1,0 +1,25 @@
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.db import get_session
+from app.core.errors import register_error_handlers
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="ERP agents")
+    register_error_handlers(app)
+
+    @app.get("/health")
+    def health(session: Session = Depends(get_session)):
+        try:
+            session.execute(text("SELECT 1"))
+        except Exception:
+            return JSONResponse(status_code=503, content={"status": "error", "database": "error"})
+        return {"status": "ok", "database": "ok"}
+
+    return app
+
+
+app = create_app()
