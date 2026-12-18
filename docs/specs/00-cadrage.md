@@ -317,6 +317,7 @@ erp/
 | T-010 | L1 | **Validation du journal** (RG-01 à RG-18) | dev-module → testeur → controleur | Oui |
 | T-011 | L1 | Contre-passation et extourne à la date d'extourne (RG-07, RG-17) | dev-module → testeur → controleur | Non |
 | T-012 | L0/L1 | Chargement du référentiel (CSV → base) et données de démonstration | dev-module → testeur → controleur | Non |
+| T-013 | L1 | **Valeurs par défaut et modifiabilité par compte** : pour chaque compte et chaque dimension, une valeur saisie automatiquement par défaut et un indicateur « modifiable » ou « imposée », en plus du caractère obligatoire / facultatif / interdit ; la nature de reporting reste remplie automatiquement dès la saisie du compte (demande de Charles, 18/12/2026) | modele-donnees → dev-module → testeur → controleur | Oui |
 
 T-012 peut être menée en parallèle de T-008 une fois T-006 terminée ; elle sert de jeu de test aux tâches T-007 à T-011.
 
@@ -336,6 +337,7 @@ T-012 peut être menée en parallèle de T-008 une fois T-006 terminée ; elle s
 | D-08 | RG-18 (équilibre séparé de la classe 8) et RG-19 (exclusion de la classe 8 et des natures HE des états financiers) validées. |
 | D-09 | Ledger obligatoire pour comptabiliser ; plan de comptes et calendrier immuables (ADR-003). Saisie manuelle paramétrable compte par compte ; un compte bloqué n'est mouvementé que par un module auxiliaire (RG-04). |
 | D-10 | « O≠AT » (spec 01 §6.1) = ligne de service dérivée du type de mission ; la ligne de service AT reste une valeur de secours, jamais dérivée d'un type de mission. Une entité créée après le chargement des dimensions n'a qu'Interco 999 tant qu'on ne lui crée pas ses valeurs. |
+| D-11 | Le moteur de combinaisons ne corrige jamais une saisie en silence. Dès que le compte est saisi, la nature de reporting est remplie automatiquement ; la ligne de service découle du type de mission dès qu'il est saisi. Le paramétrage par compte d'une valeur par défaut modifiable ou imposée viendra avec T-013. |
 
 ### 10.2 Ouvertes
 
