@@ -44,14 +44,11 @@ describe("cadre de l'application (critère 2)", () => {
     const user = userEvent.setup();
     renderApp("/");
     const nav = await expandAll(user);
-    await user.click(within(nav).getByText("Journaux généraux"));
-    expect(await screen.findByText("À venir (T-017)")).toBeInTheDocument();
-  });
-
-  it("les sous-routes de détail non livrées mènent aussi à « À venir »", async () => {
-    installMockApi(baseRoutes());
-    renderApp("/gl/journaux/J-000006");
-    expect(await screen.findByText("À venir (T-017)")).toBeInTheDocument();
+    await user.click(within(nav).getByText("Journaux généraux")); // T-017 : écran réel
+    expect(await screen.findByRole("heading", { name: "Journaux généraux" })).toBeInTheDocument();
+    await user.click(within(nav).getByText("Plans de comptes")); // T-016 : écran réel
+    expect(await screen.findByRole("heading", { name: "Plans de comptes" })).toBeInTheDocument();
+    expect(screen.queryByText(/À venir/)).toBeNull();
   });
 
   it("la recherche filtre les entrées du menu par libellé", async () => {

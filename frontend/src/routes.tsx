@@ -3,6 +3,11 @@ import { CurrencyDetailPage } from "./features/socle/CurrencyDetailPage";
 import { CurrencyListPage } from "./features/socle/CurrencyListPage";
 import { ExchangeRateCreatePage } from "./features/socle/ExchangeRateCreatePage";
 import { ExchangeRateListPage } from "./features/socle/ExchangeRateListPage";
+import { EntriesPage } from "./features/saisie/EntriesPage";
+import { JournalListPage } from "./features/saisie/JournalListPage";
+import { JournalPage } from "./features/saisie/JournalPage";
+import { ScheduledReversalsPage } from "./features/saisie/ScheduledReversalsPage";
+import { VoucherPage, VoucherSearchPage } from "./features/saisie/VoucherPages";
 import { CalendarDetailPage } from "./features/socle/CalendarDetailPage";
 import { CalendarListPage } from "./features/socle/CalendarListPage";
 import { EntityDetailPage } from "./features/socle/EntityDetailPage";
@@ -39,6 +44,12 @@ export function AppRoutes() {
         <Route path="socle/devises/:code" element={<CurrencyDetailPage />} />
         <Route path="socle/taux-de-change" element={<ExchangeRateListPage />} />
         <Route path="socle/taux-de-change/nouveau" element={<ExchangeRateCreatePage />} />
+        <Route path="gl/journaux" element={<JournalListPage />} />
+        <Route path="gl/journaux/:number" element={<JournalPage />} />
+        <Route path="gl/pieces" element={<VoucherSearchPage />} />
+        <Route path="gl/pieces/:voucher" element={<VoucherPage />} />
+        <Route path="gl/ecritures" element={<EntriesPage />} />
+        <Route path="gl/extournes" element={<ScheduledReversalsPage />} />
         <Route path="socle/entites" element={<EntityListPage />} />
         <Route path="socle/entites/nouveau" element={<EntityDetailPage create />} />
         <Route path="socle/entites/:code" element={<EntityDetailPage />} />

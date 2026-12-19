@@ -44,10 +44,14 @@ export interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   emptyText?: string;
   ariaLabel: string;
+  /** Tri par clic sur l'en-tête (défaut : oui). À désactiver pour une grille de saisie. */
+  sortable?: boolean;
+  /** Navigation clavier : `none` laisse Tab parcourir les éditeurs d'une grille de saisie (défaut : `cell`). */
+  focusMode?: "none" | "cell";
 }
 
 /** Grille dense typée (montants à droite, dates JJ/MM/AAAA, tri sans flottant). Réutilisable seule. */
-export function DataTable<T>({ columns, rows, getRowId, onRowClick, emptyText, ariaLabel }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, getRowId, onRowClick, emptyText, ariaLabel, sortable = true, focusMode }: DataTableProps<T>) {
   const styles = useStyles();
   const defs = useMemo<TableColumnDefinition<T>[]>(
     () =>
@@ -76,7 +80,8 @@ export function DataTable<T>({ columns, rows, getRowId, onRowClick, emptyText, a
         items={rows}
         columns={defs}
         getRowId={getRowId}
-        sortable
+        sortable={sortable}
+        {...(focusMode ? { focusMode } : {})}
         size="small"
         resizableColumns
         columnSizingOptions={columnSizing}
@@ -89,7 +94,7 @@ export function DataTable<T>({ columns, rows, getRowId, onRowClick, emptyText, a
               return (
                 <DataGridHeaderCell
                   className={isRightAligned(col?.type) ? styles.right : undefined}
-                  {...(col?.sortable === false ? { sortable: false } : {})}
+                  {...(col?.sortable === false || !sortable ? { sortable: false } : {})}
                 >
                   {renderHeaderCell()}
                 </DataGridHeaderCell>
