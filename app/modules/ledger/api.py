@@ -710,13 +710,13 @@ def _voucher_out(e) -> VoucherOut:
         period=PeriodOut(fiscal_year=e.fiscal_year, number=e.period_number),
         journal_name=e.journal_name, journal_number=e.journal_number,
         transaction_type=e.transaction_type, posted_at=e.posted_at,
-        reversed_by=e.reversed_by, reverses=e.reverses,
+        reversed_by=e.reversed_by, reverses=e.reverses, reversal_date=e.reversal_date,
         lines=[
             PostedLineOut(
                 line_number=ln.line_number, account=ln.account, display_value=ln.display_value,
                 currency=ln.currency, transaction_amount=str(ln.transaction_amount),
                 exchange_rate=format(ln.exchange_rate.normalize(), "f"), accounting_amount=str(ln.accounting_amount),
-                text=ln.text)
+                text=ln.text, reversal_date=ln.reversal_date)
             for ln in e.lines])
 
 
@@ -798,5 +798,6 @@ def run_scheduled_reversals(
         pending=[_scheduled_out(s) for s in r.pending],
         refused=[ReversalRefusalOut(
             voucher=x.voucher, reversal_date=x.reversal_date,
-            violations=[ViolationOut(code=v.code, message=v.message, field=v.field)
+            violations=[ViolationOut(code=v.code, message=v.message, field=v.field,
+                         line_number=v.line_number, voucher_group=v.voucher_group)
                         for v in x.violations]) for x in r.refused])

@@ -1590,6 +1590,8 @@ export interface components {
             exchange_rate: string;
             /** Line Number */
             line_number: number;
+            /** Reversal Date */
+            reversal_date?: string | null;
             /** Text */
             text: string | null;
             /** Transaction Amount */
@@ -1771,8 +1773,12 @@ export interface components {
             code: string;
             /** Field */
             field?: string | null;
+            /** Line Number */
+            line_number?: number | null;
             /** Message */
             message: string;
+            /** Voucher Group */
+            voucher_group?: string | null;
         };
         /** VoucherOut */
         VoucherOut: {
@@ -1795,6 +1801,8 @@ export interface components {
              * @default false
              */
             provisional: boolean;
+            /** Reversal Date */
+            reversal_date?: string | null;
             /** Reversed By */
             reversed_by?: string | null;
             /** Reverses */

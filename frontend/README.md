@@ -92,7 +92,7 @@ Les montants restent des **chaînes décimales** de bout en bout (`lib/format.ts
 
 `<ApiErrorBar error={erreur} fieldLabels={{ code: "Code" }} onDismiss? />` affiche **toutes** les erreurs : `code — message (champ : …)`. Il accepte une `ApiError` (levée par `request`), une `Error` ou `null` (rien affiché). Normalisation (`api/errors.ts`) :
 
-- `{"errors":[{code,message,field}]}` (ADR-001, statuts 404/409/422…) : tel quel ;
+- `{"errors":[{code,message,field}]}` (ADR-001, statuts 404/409/422…) : tel quel ; `line_number` (entier) et `voucher_group` (texte) sont facultatifs (erreurs de ligne / de pièce) : la grille de journal rattache l'erreur à la ligne par `line_number`, avec repli sur le préfixe texte `[pièce G, ligne N]` ;
 - `{"detail":[…]}` natif FastAPI : code `VALIDATION`, champ = dernier élément de `loc` ;
 - réponse sans JSON (ex. 502 du mandataire) : code `HTTP-<statut>` ;
 - API injoignable : code `NETWORK`.

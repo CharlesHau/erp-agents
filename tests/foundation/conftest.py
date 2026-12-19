@@ -8,7 +8,9 @@ def assert_error(resp, status, code, field=None):
     assert set(body) == {"errors"}
     assert isinstance(body["errors"], list) and body["errors"]
     err = body["errors"][0]
-    assert set(err) == {"code", "message", "field"}
+    # T-018 : `line_number` et `voucher_group` sont des champs facultatifs (additifs).
+    assert {"code", "message", "field"} <= set(err) <= {
+        "code", "message", "field", "line_number", "voucher_group"}
     assert err["code"] == code
     assert isinstance(err["message"], str) and err["message"]
     if field is not None:
