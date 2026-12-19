@@ -24,6 +24,9 @@ export function VoucherLinesTable({ voucher }: { voucher: Voucher }) {
         id: "acc", header: "Montant comptable", type: "amount", accessor: (l) => l.accounting_amount, width: 160,
         renderCell: (l) => cur.format(l.accounting_amount, cur.accountingCurrency),
       },
+      {
+        id: "reversal", header: "Date d'extourne", type: "date", accessor: (l) => l.reversal_date ?? "", width: 130,
+      },
       { id: "text", header: "Texte", accessor: (l) => l.text, width: 240 },
     ],
     [cur],

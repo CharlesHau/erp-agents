@@ -47,6 +47,7 @@ class PostedLine:
     exchange_rate: Decimal
     accounting_amount: Decimal
     text: str | None
+    reversal_date: date | None = None
     # Données d'écriture (non exposées).
     journal_line: JournalLine | None = field(default=None, repr=False)
     main_account: MainAccount | None = field(default=None, repr=False)
@@ -69,6 +70,7 @@ class PostedEntry:
     period: FiscalPeriod | None = field(default=None, repr=False)
     reversed_by: str | None = None  # numéro de la contre-passation de cette pièce (T-011)
     reverses: str | None = None  # numéro de la pièce d'origine, si c'est une contre-passation
+    reversal_date: date | None = None  # date d'extourne de la pièce (commune à ses lignes)
 
 
 @dataclass
@@ -79,13 +81,22 @@ class PostingResult:
     entries: list[PostedEntry]
 
 
-def _v(code: str, message: str, field_: str | None = None) -> BusinessRuleViolation:
-    return BusinessRuleViolation(code, message, field_)
+def _v(
+    code: str, message: str, field_: str | None = None, *, line_number: int | None = None,
+    voucher_group: str | None = None,
+) -> BusinessRuleViolation:
+    return BusinessRuleViolation(
+        code, message, field_, line_number=line_number, voucher_group=voucher_group)
 
 
-def _prefixed(exc: BusinessRuleViolation, prefix: str) -> BusinessRuleViolation:
-    return BusinessRuleViolation(exc.code, f"{prefix}{exc.message}", exc.field,
-                                 status_code=exc.status_code)
+def _prefixed(
+    exc: BusinessRuleViolation, prefix: str, *, line_number: int | None = None,
+    voucher_group: str | None = None,
+) -> BusinessRuleViolation:
+    return BusinessRuleViolation(
+        exc.code, f"{prefix}{exc.message}", exc.field, status_code=exc.status_code,
+        line_number=line_number if line_number is not None else exc.line_number,
+        voucher_group=voucher_group if voucher_group is not None else exc.voucher_group)
 
 
 def _flatten(exc: Exception) -> list[BusinessRuleViolation]:
@@ -171,7 +182,7 @@ def _prepare(
             violations.append(_v(
                 "REF-INVALID",
                 f"[ligne {ln.line_number}] voucher_group obligatoire à la validation.",
-                "voucher_group"))
+                "voucher_group", line_number=ln.line_number))
             continue
         groups.setdefault(group, []).append(ln)
 
@@ -183,7 +194,8 @@ def _prepare(
             errs, _account, _currency = journals.collect_line_errors(
                 session, entity, header, values)
             violations.extend(
-                _prefixed(e, f"[pièce {group}, ligne {ln.line_number}] ") for e in errs)
+                _prefixed(e, f"[pièce {group}, ligne {ln.line_number}] ",
+                          line_number=ln.line_number, voucher_group=group) for e in errs)
 
     period_cache: dict[date, FiscalPeriod | None] = {}
     rate_cache: dict[tuple[str, date], Decimal | None] = {}
@@ -197,14 +209,15 @@ def _prepare(
             violations.append(_v(
                 "RG-21", f"{label}une pièce porte une seule date comptable "
                 f"(dates trouvées : {', '.join(d.isoformat() for d in dates)}).",
-                "accounting_date"))
+                "accounting_date", voucher_group=group))
         # RG-22 : aucune date d'extourne, ou la même sur toutes les lignes de la pièce.
         reversal_dates = {ln.reversal_date for ln in glines}
         if len(reversal_dates) > 1:
             shown = sorted(d.isoformat() if d else "(vide)" for d in reversal_dates)
             violations.append(_v(
                 "RG-22", f"{label}les lignes d'une pièce portent toutes la même date d'extourne "
-                f"ou aucune (valeurs trouvées : {', '.join(shown)}).", "reversal_date"))
+                f"ou aucune (valeurs trouvées : {', '.join(shown)}).", "reversal_date",
+                voucher_group=group))
         # RG-03 / RG-12.
         period = None
         for d in dates:
@@ -213,7 +226,7 @@ def _prepare(
                     period_cache[d] = foundation.get_open_period(session, entity.code, d)
                 except BusinessRuleViolation as exc:
                     period_cache[d] = None
-                    violations.append(_prefixed(exc, label))
+                    violations.append(_prefixed(exc, label, voucher_group=group))
                     continue
             if period is None:
                 period = period_cache[d]
@@ -223,7 +236,8 @@ def _prepare(
             cur = ln.transaction_currency
             if ln.debit is None and ln.credit is None:
                 violations.append(_v(
-                    "RG-02", f"{label}ligne {ln.line_number} : ni débit ni crédit.", "debit"))
+                    "RG-02", f"{label}ligne {ln.line_number} : ni débit ni crédit.", "debit",
+                    line_number=ln.line_number, voucher_group=group))
                 piece_ok = False
                 continue
             tx = ln.debit if ln.debit is not None else -ln.credit
@@ -235,7 +249,7 @@ def _prepare(
                         session, cur.code, accounting_currency.code, ln.accounting_date)
                 except BusinessRuleViolation as exc:
                     rate_cache[key] = None
-                    violations.append(_prefixed(exc, label))
+                    violations.append(_prefixed(exc, label, voucher_group=group))
             rate = rate_cache[key]
             if rate is None:
                 piece_ok = False
@@ -244,7 +258,8 @@ def _prepare(
             if acc_amount == 0:
                 violations.append(_v(
                     "RG-05", f"{label}ligne {ln.line_number} : le montant converti est nul "
-                    f"après arrondi à {acc_decimals} décimale(s).", "debit"))
+                    f"après arrondi à {acc_decimals} décimale(s).", "debit",
+                    line_number=ln.line_number, voucher_group=group))
                 piece_ok = False
                 continue
             out_lines.append(PostedLine(
@@ -255,19 +270,20 @@ def _prepare(
                 journal_line=ln, main_account=ln.main_account, currency_obj=cur))
         if not piece_ok:
             continue
-        _check_balance(label, out_lines, acc_decimals, accounting_currency.code, violations)
+        _check_balance(label, group, out_lines, acc_decimals, accounting_currency.code, violations)
         if period is not None and len(dates) == 1:
             entries.append(PostedEntry(
                 voucher="", provisional=False, voucher_group=group, accounting_date=dates[0],
                 fiscal_year=period.year.name, period_number=period.number,
                 journal_name=header.journal_name.code, journal_number=header.journal_number,
                 transaction_type=transaction_type, posted_at=None, lines=out_lines,
-                period=period))
+                period=period, reversal_date=next(iter(reversal_dates), None)
+                if len(reversal_dates) == 1 else None))
     return entries if not violations else []
 
 
 def _check_balance(
-    label: str, lines: list[PostedLine], decimals: int, acc_code: str,
+    label: str, group: str, lines: list[PostedLine], decimals: int, acc_code: str,
     violations: list[BusinessRuleViolation],
 ) -> None:
     fin = [ln for ln in lines if not ln.main_account.is_statistical]
@@ -283,17 +299,18 @@ def _check_balance(
             violations.append(_v(
                 "RG-06", f"{label}équilibrée en devise de transaction mais déséquilibrée de "
                 f"{_fmt_amount(acc_diff, decimals)} {acc_code} après conversion et arrondi.",
-                "accounting_amount"))
+                "accounting_amount", voucher_group=group))
         else:
             violations.append(_v(
                 "RG-01", f"{label}pièce déséquilibrée : débit - crédit = "
-                f"{_fmt_amount(acc_diff, decimals)} {acc_code}.", "accounting_amount"))
+                f"{_fmt_amount(acc_diff, decimals)} {acc_code}.", "accounting_amount", voucher_group=group))
     # RG-18 : lignes statistiques, équilibrées entre elles.
     stat_diff = sum((ln.accounting_amount for ln in stat), Decimal(0))
     if stat_diff != 0:
         violations.append(_v(
             "RG-18", f"{label}les lignes statistiques ne s'équilibrent pas entre elles "
-            f"(écart {_fmt_amount(stat_diff, decimals)}).", "accounting_amount"))
+            f"(écart {_fmt_amount(stat_diff, decimals)}).", "accounting_amount",
+            voucher_group=group))
 
 
 def _check_sequence(
@@ -408,8 +425,11 @@ def _entry_view(entry: GeneralJournalEntry, reversed_by: str | None = None) -> P
                 transaction_amount=round_amount(
                     ln.transaction_amount, ln.transaction_currency.decimals),
                 exchange_rate=ln.exchange_rate,
-                accounting_amount=round_amount(ln.accounting_amount, acc_decimals), text=ln.text)
-            for ln in entry.lines])
+                accounting_amount=round_amount(ln.accounting_amount, acc_decimals), text=ln.text,
+                reversal_date=ln.reversal_date)
+            for ln in entry.lines],
+        reversal_date=entry.reversal_date or next(
+            (ln.reversal_date for ln in entry.lines if ln.reversal_date), None))
 
 
 def read_voucher(session: Session, entity_code: str, voucher: str) -> PostedEntry:

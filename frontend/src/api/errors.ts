@@ -1,4 +1,4 @@
-// Format d'erreur de l'API (ADR-001) : {"errors": [{"code", "message", "field"}]}.
+// Format d'erreur de l'API (ADR-001) : {"errors": [{"code", "message", "field", "line_number"?, "voucher_group"?}]}.
 // Les erreurs de schéma natives de FastAPI ({"detail": [...]}) et les erreurs réseau sont ramenées
 // au même format pour un affichage unique.
 
@@ -6,6 +6,10 @@ export interface ApiErrorItem {
   code: string;
   message: string;
   field?: string | null;
+  /** Ligne du brouillon concernée (facultatif, erreurs de validation et de modification de ligne). */
+  line_number?: number | null;
+  /** Groupe de pièce concerné (facultatif). */
+  voucher_group?: string | null;
 }
 
 export class ApiError extends Error {
@@ -40,6 +44,8 @@ export function parseErrorBody(status: number, body: unknown): ApiError {
       code: typeof e.code === "string" ? e.code : `HTTP-${status}`,
       message: typeof e.message === "string" ? e.message : "Erreur sans message.",
       field: typeof e.field === "string" ? e.field : null,
+      ...(typeof e.line_number === "number" ? { line_number: e.line_number } : {}),
+      ...(typeof e.voucher_group === "string" ? { voucher_group: e.voucher_group } : {}),
     }));
     if (items.length > 0) return new ApiError(status, items);
   }

@@ -136,6 +136,7 @@ export function VoucherPage() {
             <div className={styles.info} aria-label="En-tête de la pièce">
               <div><span className={styles.label}>Numéro de pièce</span><Text>{v.voucher}</Text></div>
               <div><span className={styles.label}>Date comptable</span><Text>{formatDate(v.accounting_date)}</Text></div>
+              {v.reversal_date ? <div><span className={styles.label}>Date d'extourne</span><Text>{formatDate(v.reversal_date)}</Text></div> : null}
               <div><span className={styles.label}>Période</span><Text>{v.period.fiscal_year} / {v.period.number}</Text></div>
               <div><span className={styles.label}>Nom de journal</span><Text>{v.journal_name}</Text></div>
               <div><span className={styles.label}>Journal</span><Link to={`/gl/journaux/${encodeURIComponent(v.journal_number)}`}>{v.journal_number}</Link></div>

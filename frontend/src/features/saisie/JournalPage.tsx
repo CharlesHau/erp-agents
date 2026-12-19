@@ -112,8 +112,10 @@ function ruleText(r: DimensionRule | undefined): string {
   return parts.join(", ");
 }
 
-// Rattachement d'une erreur de l'API à une ligne : les erreurs de validation portent « [pièce G, ligne N] » ou « [ligne N] ».
+// Rattachement d'une erreur de l'API à une ligne : champ structuré `line_number` s'il est présent ;
+// repli sur le préfixe texte « [pièce G, ligne N] » ou « [ligne N] » (API plus ancienne).
 function lineOfError(e: ApiErrorItem): string | null {
+  if (typeof e.line_number === "number") return String(e.line_number);
   const m = /^\[(?:pièce [^\]]*?)?ligne (\d+)\]|^\[pièce [^\]]*\]\s*ligne (\d+)\b/.exec(e.message);
   const n = m?.[1] ?? m?.[2];
   return n ?? null;

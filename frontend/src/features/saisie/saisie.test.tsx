@@ -246,6 +246,32 @@ describe("erreurs de l'API (critères 2 et 3)", () => {
     expect(screen.queryByTestId("posting-result")).toBeNull();
   });
 
+  it("rattache les erreurs aux lignes par line_number, même sans préfixe texte", async () => {
+    const lines = [line(1, { debit: "1000.50" }), line(2, { account: "706100", credit: "900.00" })];
+    installMockApi({
+      ...refRoutes(),
+      [`GET ${E}/journals/OD-J1`]: { body: journal(lines) },
+      [`POST ${E}/journals/OD-J1/post`]: {
+        status: 422,
+        body: {
+          errors: [
+            { code: "RG-01", message: "Pièce déséquilibrée.", field: null, voucher_group: "G1" },
+            { code: "RG-11", message: "Message sans préfixe de ligne.", field: "TypeMission", line_number: 2, voucher_group: "G1" },
+          ],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderApp("/gl/journaux/OD-J1");
+    await screen.findByRole("grid", { name: "Lignes du journal" });
+    await user.click(await screen.findByRole("button", { name: "Simuler la validation" }));
+    const errs = await screen.findByTestId("line-errors");
+    expect(within(errs).getByText("Ligne 2")).toBeInTheDocument();
+    expect(within(errs).getByText(/Message sans préfixe de ligne/)).toBeInTheDocument();
+    // L'erreur de pièce (sans line_number) reste dans la barre générale.
+    expect(within(await screen.findByTestId("api-error-bar")).getByText(/Pièce déséquilibrée/)).toBeInTheDocument();
+  });
+
   it("la simulation réussie annonce les pièces prévisionnelles sans valider", async () => {
     const lines = [line(1, { debit: "1000.50" })];
     const api = installMockApi({
@@ -329,6 +355,16 @@ describe("écritures et pièces", () => {
     await waitFor(() => expect(api.callsTo("GET", `${E}/general-journal-entries`).at(-1)?.query.get("from_date")).toBe("2026-01-01"));
     await user.click(screen.getByText("15/01/2026"));
     expect(await screen.findByRole("heading", { name: "Pièce OD00001" })).toBeInTheDocument();
+  });
+
+  it("affiche la date d'extourne de la pièce validée", async () => {
+    const withRev = { ...VOUCHER, reversal_date: "2026-08-01", lines: VOUCHER.lines.map((l) => ({ ...l, reversal_date: "2026-08-01" })) };
+    installMockApi({ ...refRoutes(), [`GET ${E}/vouchers/OD00001`]: { body: withRev } });
+    renderApp("/gl/pieces/OD00001");
+    const header = await screen.findByLabelText("En-tête de la pièce");
+    expect(within(header).getByText("Date d'extourne")).toBeInTheDocument();
+    expect(within(header).getByText("01/08/2026")).toBeInTheDocument();
+    expect(screen.getAllByText("01/08/2026").length).toBeGreaterThanOrEqual(3); // en-tête + 2 lignes
   });
 
   it("recherche une pièce par son numéro", async () => {

@@ -29,3 +29,7 @@ T-001 a posé un format unique d'erreur métier (`{"errors": [{"code", "message"
 ## Conséquences
 
 - T-002 étend `BusinessRuleViolation` avec un paramètre `status_code` (défaut 422) et le gestionnaire d'erreurs l'utilise. Pour une exception groupée, le statut est celui de la première violation.
+
+## Complément (T-018, 19/12/2026)
+
+Une erreur peut porter deux champs **facultatifs** supplémentaires, omis quand ils sont nuls : `line_number` (numéro de la ligne de journal concernée) et `voucher_group` (groupe de pièce concerné). Ils sont renseignés par la saisie (`PATCH` d'une ligne) et la validation d'un journal ; l'interface s'en sert pour rattacher l'erreur à la ligne. Les erreurs existantes gardent exactement `{code, message, field}`.

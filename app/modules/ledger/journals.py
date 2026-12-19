@@ -423,7 +423,14 @@ def update_line(
     else:
         raw["dimensions"] = {}
 
-    values, (account, currency, combination) = _check_and_clean(session, entity, header, raw)
+    try:
+        values, (account, currency, combination) = _check_and_clean(
+            session, entity, header, raw)
+    except (BusinessRuleViolation, BusinessRuleViolations) as exc:
+        flat = exc.violations if isinstance(exc, BusinessRuleViolations) else [exc]
+        for v in flat:
+            v.line_number = line_number
+        raise
     line.accounting_date = values.accounting_date
     line.voucher_group = values.voucher_group
     line.main_account_id = account.id

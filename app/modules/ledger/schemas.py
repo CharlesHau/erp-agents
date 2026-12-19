@@ -339,6 +339,7 @@ class PostedLineOut(BaseModel):
     exchange_rate: str
     accounting_amount: str
     text: str | None
+    reversal_date: date | None = None
 
 
 class PeriodOut(BaseModel):
@@ -357,6 +358,7 @@ class VoucherOut(BaseModel):
     posted_at: datetime | None
     reversed_by: str | None = None
     reverses: str | None = None
+    reversal_date: date | None = None
     lines: list[PostedLineOut]
 
 
@@ -390,6 +392,8 @@ class ViolationOut(BaseModel):
     code: str
     message: str
     field: str | None = None
+    line_number: int | None = None
+    voucher_group: str | None = None
 
 
 class ReversalRefusalOut(BaseModel):
