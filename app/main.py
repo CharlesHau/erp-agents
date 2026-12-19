@@ -1,5 +1,5 @@
 from fastapi import Depends, FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,10 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(foundation_router)
     app.include_router(ledger_router)
+
+    @app.get("/", include_in_schema=False)
+    def root():
+        return RedirectResponse(url="/docs")
 
     @app.get("/health")
     def health(session: Session = Depends(get_session)):

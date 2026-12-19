@@ -6,6 +6,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Environnement GitHub Codespaces prêt à l'emploi (base, migrations, démonstration, API, page `/docs`) et scénario d'essai pas à pas dans le README (T-014).
+- Provenance de chaque dimension d'une ligne (`ENTERED`, `DERIVED`, `DEFAULT`, `FIXED`) (T-014).
+- Groupe de pièce attribué automatiquement aux lignes saisies sans groupe, selon le principe « nouvelle pièce quand la précédente est équilibrée » (T-014).
 - L'application démarre et expose un contrôle de santé (`GET /health`) qui indique si la base de données répond.
 - Format unique des erreurs de règles de gestion : chaque erreur porte un code `RG-xx`, un message et le champ concerné, et plusieurs erreurs peuvent être renvoyées d'un coup.
 - Arrondi des montants au demi supérieur (arrondi « half up »), y compris pour les montants négatifs.

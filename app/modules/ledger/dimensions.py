@@ -421,8 +421,76 @@ def resolve_combination(
     return result
 
 
+def read_stored_combinations(
+    session: Session, combination_ids: set
+) -> dict:
+    """Dimensions de combinaisons enregistrées : {id: [(dimension, valeur, provenance)]}.
+
+    La provenance n'est pas conservée en base (pas de colonne, modèle inchangé) : elle est
+    recalculée à partir des règles d'axes du compte et des valeurs stockées, en un nombre
+    constant de requêtes. Règles de recalcul, par dimension portant une valeur :
+    - règle FIXED : FIXED ;
+    - règle DERIVED : DERIVED si la valeur est celle du compte, sinon ENTERED (nature modifiable) ;
+    - LigneService égale à la ligne de service du type de mission présent : DERIVED ;
+    - valeur égale à la valeur par défaut du compte (ou, pour une règle REQUIRED sans défaut de
+      compte, à la valeur par défaut de la dimension, ex. Interco 999) : DEFAULT ;
+    - sinon ENTERED.
+    Une valeur saisie identique à la valeur par défaut est indiscernable de celle-ci : elle est
+    restituée DEFAULT. Dimension sans valeur : provenance None."""
+    if not combination_ids:
+        return {}
+    dims = list(session.scalars(select(FinancialDimension).order_by(FinancialDimension.display_order)))
+    combos = {c.id: c.main_account_id for c in session.scalars(
+        select(DimensionCombination).where(DimensionCombination.id.in_(combination_ids)))}
+    found: dict = {cid: {} for cid in combination_ids}
+    for cid, did, dv in session.execute(
+        select(DimensionCombinationValue.combination_id, DimensionCombinationValue.dimension_id,
+               DimensionValue)
+        .join(DimensionValue, DimensionValue.id == DimensionCombinationValue.dimension_value_id)
+        .where(DimensionCombinationValue.combination_id.in_(combination_ids))
+    ):
+        found[cid][did] = dv
+    rules: dict = {}
+    for r in session.scalars(select(AccountDimensionRule).where(
+            AccountDimensionRule.main_account_id.in_(set(combos.values())))):
+        rules[(r.main_account_id, r.dimension_id)] = r
+    dim_defaults = {v.dimension_id: v.id for v in session.scalars(
+        select(DimensionValue).where(DimensionValue.is_default.is_(True)))}
+    by_upper = {d.code.upper(): d for d in dims}
+    tm_dim, ls_dim = by_upper.get(TYPE_MISSION.upper()), by_upper.get(SERVICE_LINE.upper())
+
+    out: dict = {}
+    for cid, vals in found.items():
+        account_id = combos.get(cid)
+        rows = []
+        tm = vals.get(tm_dim.id) if tm_dim is not None else None
+        for d in dims:
+            v = vals.get(d.id)
+            if v is None:
+                rows.append((d.code, None, None))
+                continue
+            rule = rules.get((account_id, d.id))
+            kind = rule.rule if rule else None
+            if kind == "FIXED":
+                src = FIXED
+            elif kind == "DERIVED":
+                src = DERIVED if rule.value_id == v.id else ENTERED
+            elif d is ls_dim and tm is not None and tm.derived_value_id == v.id:
+                src = DERIVED
+            elif rule is not None and rule.default_value_id == v.id:
+                src = DEFAULT
+            elif (kind == "REQUIRED" and (rule.default_value_id is None)
+                  and dim_defaults.get(d.id) == v.id):
+                src = DEFAULT
+            else:
+                src = ENTERED
+            rows.append((d.code, v.value, src))
+        out[cid] = rows
+    return out
+
+
 def read_combination(session: Session, chart_code: str, display_value: str) -> ResolvedCombination:
-    """Relit une combinaison enregistrée (sans provenance) du plan `chart_code`.
+    """Relit une combinaison enregistrée (provenance recalculée) du plan `chart_code`.
     Absente -> REF-NOT-FOUND (404)."""
     key = (display_value or "").strip().upper()
     chart = (chart_code or "").strip().upper()
@@ -436,13 +504,6 @@ def read_combination(session: Session, chart_code: str, display_value: str) -> R
             "REF-NOT-FOUND", f"Combinaison {display_value} introuvable.", "display_value",
             status_code=404,
         )
-    dims = list(session.scalars(select(FinancialDimension).order_by(FinancialDimension.display_order)))
-    rows = session.execute(
-        select(DimensionCombinationValue.dimension_id, DimensionValue.value)
-        .join(DimensionValue, DimensionValue.id == DimensionCombinationValue.dimension_value_id)
-        .where(DimensionCombinationValue.combination_id == combo.id)
-    )
-    found = {dim_id: value for dim_id, value in rows}
-    values = [(d.code, found.get(d.id), None) for d in dims]
+    values = read_stored_combinations(session, {combo.id})[combo.id]
     return ResolvedCombination(
         combo.display_value, combo.main_account.account_number, values, combo)

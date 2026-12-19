@@ -43,7 +43,10 @@ def test_c11_dry_run_then_get(client, ledgers_ready):
     assert g.status_code == 200
     body = g.json()
     assert body["display_value"] == dv and body["account"] == "706100"
-    assert all(d["source"] is None for d in body["dimensions"])
+    # provenance recalculée à la relecture (T-014)
+    assert {d["dimension"]: d["source"] for d in body["dimensions"]} == {
+        "Agence": "ENTERED", "NatureReporting": "DERIVED", "TypeMission": "ENTERED",
+        "LigneService": "DERIVED", "NatureFlux": None, "Interco": "DEFAULT"}
     assert {d["dimension"]: d["value"] for d in body["dimensions"]} == {
         "Agence": "PAR", "NatureReporting": "CA01", "TypeMission": "CO_TEN",
         "LigneService": "CO", "NatureFlux": None, "Interco": "999"}
