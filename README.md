@@ -31,9 +31,9 @@ Le dépôt est hébergé sur GitHub (https://github.com/CharlesHau/erp-agents) ;
 Aucune installation locale : tout se passe dans le navigateur.
 
 1. Sur la page GitHub du dépôt, cliquer sur **Code**, onglet **Codespaces**, puis **Create codespace on main** (ou sur la branche à tester).
-2. Attendre la fin de l'installation (quelques minutes à la première création : base PostgreSQL, dépendances, migrations, données de démonstration). La progression s'affiche dans le terminal « Creating codespace ».
-3. L'API démarre toute seule ; le port 8000 (« API ERP ») s'ouvre dans un nouvel onglet sur la page interactive `/docs`. Si l'onglet ne s'ouvre pas, aller dans l'onglet **Ports**, puis cliquer sur l'icône globe de la ligne « API ERP » (l'adresse racine redirige vers `/docs`). Une erreur **502 Bad Gateway** juste après le démarrage signifie que l'API n'a pas encore fini de démarrer : patienter quelques secondes et recharger l'onglet, ou ajouter `/docs` à la fin de l'adresse.
-4. Les journaux de l'API sont dans `/tmp/api.log` ; pour la relancer à la main : `setsid nohup uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/api.log 2>&1 &`.
+2. Attendre la fin de l'installation (quelques minutes à la première création : base PostgreSQL, Node 22, dépendances Python et npm, migrations, données de démonstration). La progression s'affiche dans le terminal « Creating codespace ».
+3. L'API (port 8000) et l'interface (port 5173) démarrent toutes seules. Le port 5173 (« Interface ERP ») s'ouvre dans un nouvel onglet : c'est l'application graphique (accueil, navigation par modules, sélecteur d'entité juridique, devises et taux de change). Si l'onglet ne s'ouvre pas, aller dans l'onglet **Ports**, puis cliquer sur l'icône globe de la ligne « Interface ERP ». L'API reste accessible, sans ouverture automatique : cliquer sur le globe de la ligne « API ERP » (l'adresse racine redirige vers `/docs`, la page interactive). Une erreur **502 Bad Gateway** juste après le démarrage signifie que le serveur n'a pas fini de démarrer : patienter quelques secondes et recharger.
+4. Les journaux sont dans `/tmp/api.log` (API) et `/tmp/ui.log` (interface). Pour les relancer à la main : `bash .devcontainer/start.sh` (ne démarre que ce qui n'écoute pas déjà), ou séparément `setsid nohup uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/api.log 2>&1 &` et `cd frontend && npm run dev`.
 
 Quota et coût : GitHub offre un quota gratuit mensuel d'heures de Codespaces (selon l'offre du compte). **Arrêter le Codespace après usage** (menu Codespaces, **Stop current codespace**) : un Codespace actif consomme le quota, un Codespace arrêté seulement un peu de stockage. Le supprimer quand il ne sert plus.
 
@@ -67,6 +67,18 @@ Dans `/docs`, déplier une route, cliquer sur **Try it out**, remplir, puis **Ex
    Une nouvelle pièce (type `REVERSAL`, montants inversés) est créée ; la pièce d'origine indique `reversed_by`. Essayer ensuite `GET /legal-entities/FR01/general-journal-entries` pour voir les deux pièces.
 
 Les dates d'essai doivent tomber dans une période ouverte (l'exercice 2026-2027, de juillet 2026 à juin 2027, est ouvert ; les exercices précédents sont clos) ; sinon la validation répond 422 avec la règle violée.
+
+## Interface graphique
+
+L'interface (React + Fluent UI, ADR-006) vit dans `frontend/` ; ses conventions sont dans `frontend/README.md`.
+
+```bash
+cd frontend
+npm ci
+npm run dev        # http://localhost:5173, l'API doit tourner sur le port 8000 (mandataire /api)
+```
+
+Contrôles : `npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`, `npm run check:api` (le client d'API typé doit correspondre à l'API : `npm run gen:api` le régénère, API démarrée).
 
 ## Démarrage rapide
 
