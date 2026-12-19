@@ -19,6 +19,7 @@ PY
 done
 
 pip install -e ".[dev]"
+(cd frontend && npm ci)
 alembic upgrade head
 python scripts/bootstrap.py --demo
 echo "Installation terminée."

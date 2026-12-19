@@ -22,7 +22,7 @@ multi-entités juridiques, grand livre avec structure de compte et dimensions fi
 | Accès aux données | SQLAlchemy 2.x + Alembic (migrations) |
 | Validation | Pydantic v2 |
 | Tests | pytest (+ httpx pour les tests d'API) |
-| Interface | Différée — API d'abord, interface simple ensuite |
+| Interface | React 19 + TypeScript + Vite + Fluent UI React v9, client typé généré depuis l'OpenAPI (ADR-006, T-015 à T-017) |
 | Versionnage | Git, une branche par tâche |
 | Agents | 100 % Claude : Claude Code + sous-agents (`.claude/agents/`), puis Claude Agent SDK |
 
@@ -323,6 +323,10 @@ erp/
 | T-011 | L1 | Contre-passation et extourne à la date d'extourne (RG-07, RG-17) | dev-module → testeur → controleur | Non |
 | T-012 | L0/L1 | Chargement du référentiel (CSV → base) et données de démonstration | dev-module → testeur → controleur | Non |
 | T-013 | L1 | **Valeurs par défaut et modifiabilité par compte** : pour chaque compte et chaque dimension, une valeur saisie automatiquement par défaut et un indicateur « modifiable » ou « imposée », en plus du caractère obligatoire / facultatif / interdit ; la nature de reporting reste remplie automatiquement dès la saisie du compte (demande de Charles, 18/12/2026) | modele-donnees → dev-module → testeur → controleur | Oui |
+| T-014 | Outillage | Environnement GitHub Codespaces, provenance des dimensions, groupe de pièce par défaut | dev-module | Non |
+| T-015 | UI | **Socle de l'interface** : projet `frontend/`, cadre de navigation, sélecteur d'entité, modèles de page liste / détail, client typé, CI, Codespaces ; premier écran (devises et taux) | dev-module → testeur | Oui |
+| T-016 | UI | Écrans de paramétrage : socle (entités, devises, taux, calendrier, périodes) et grand livre (plan de comptes, comptes, natures, dimensions et valeurs, règles d'axes, séquences, noms de journaux, ledger) | dev-module → testeur | Non |
+| T-017 | UI | Écrans de saisie comptable : journaux (liste, en-tête, grille de lignes, saisie des combinaisons), validation et simulation, pièces et écritures, contre-passation, extournes planifiées | dev-module → testeur → controleur | Non |
 
 T-012 peut être menée en parallèle de T-008 une fois T-006 terminée ; elle sert de jeu de test aux tâches T-007 à T-011.
 
@@ -344,6 +348,7 @@ T-012 peut être menée en parallèle de T-008 une fois T-006 terminée ; elle s
 | D-10 | « O≠AT » (spec 01 §6.1) = ligne de service dérivée du type de mission ; la ligne de service AT reste une valeur de secours, jamais dérivée d'un type de mission. Une entité créée après le chargement des dimensions n'a qu'Interco 999 tant qu'on ne lui crée pas ses valeurs. |
 | D-11 | Le moteur de combinaisons ne corrige jamais une saisie en silence. Dès que le compte est saisi, la nature de reporting est remplie automatiquement ; la ligne de service découle du type de mission dès qu'il est saisi. Le paramétrage par compte d'une valeur par défaut modifiable ou imposée viendra avec T-013. |
 | D-12 | Valeurs par défaut et caractère modifiable paramétrables par compte et par dimension (ADR-004, 19/12/2026). Une nature de reporting rendue modifiable n'accepte que les natures du même regroupement ; limite acceptée : CA00 regroupe produits et charges. |
+| D-14 | Interface graphique complète dans l'esprit de D365 Finance : React + Fluent UI, navigation entre modules de paramétrage et de saisie, sélecteur d'entité ; aucune règle de gestion côté interface ; démarrage automatique dans Codespaces (ADR-006, 19/12/2026). |
 | D-13 | Numéros de document attribués automatiquement à la validation par la séquence du journal, continue ou non ; date du document = date comptable ; type de transaction sur chaque pièce (ADR-005, 19/12/2026). Une pièce multi-devises est acceptée si elle s'équilibre en devise comptable ; une ligne dont le montant converti s'arrondit à zéro est refusée. |
 
 ### 10.2 Ouvertes
