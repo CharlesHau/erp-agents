@@ -181,7 +181,7 @@ Une combinaison n'est créée **qu'après** validation complète (RG-11 à RG-16
 **`general_journal_entry`** / **`general_journal_account_entry`** — écritures **validées** (immuables)
 | Table | Colonnes clés |
 |---|---|
-| general_journal_entry | legal_entity_id, voucher (unique par entité), accounting_date, fiscal_period_id, journal_number, posted_at, reversed_entry_id (nullable), reversal_date (nullable) |
+| general_journal_entry | legal_entity_id, voucher = numéro de document (unique par entité), accounting_date = date du document, fiscal_period_id, journal_header_id, journal_name_id, transaction_type, posted_at, reversed_entry_id (nullable, unique), reversal_date (nullable) |
 | general_journal_account_entry | entry_id, dimension_combination_id, main_account_id (dénormalisé pour le reporting), text, transaction_currency, transaction_amount (signé), accounting_amount (signé, devise comptable), exchange_rate, proj_id, worker, quantity |
 
 Convention de signe des écritures validées (spec 01 §2.6) : **débit positif, crédit négatif**. La somme des `accounting_amount` d'une pièce vaut donc 0.
@@ -201,12 +201,14 @@ Ces règles sont **non négociables** : chacune doit être couverte par au moins
 | RG-05 | Montant comptable = montant transaction × taux, **arrondi** au nombre de décimales de la devise comptable (`ROUND_HALF_UP`, pas d'arrondi bancaire). Taux = 1 si devise transaction = devise comptable. Sinon, taux en vigueur à la date comptable ; absence de taux → rejet. | |
 | RG-06 | Si l'arrondi déséquilibre la pièce en devise comptable, la validation est **rejetée** (pas d'écart d'arrondi automatique en MVP). | |
 | RG-07 | Une écriture validée est **immuable** : aucune modification ni suppression. Correction uniquement par **contre-passation** (nouvelle pièce inverse, liée par `reversed_entry_id`). Une pièce ne peut être contre-passée qu'une fois. | |
-| RG-08 | Les numéros de pièce sont **uniques par entité** et attribués par la séquence du nom de journal. | |
+| RG-08 | Les **numéros de document** (numéros de pièce) sont **uniques par entité** et attribués **automatiquement à la validation** par la séquence du nom de journal (format paramétrable, ex. `OD00001`, `MFA00001`). Séquence **continue** : aucun trou ; séquence **non continue** : trous admis (ADR-005). | |
 | RG-09 | Un journal appartient à **une seule entité** ; toutes ses lignes portent sur cette entité. | |
 | RG-10 | La validation d'un journal est **atomique** : soit toutes ses pièces sont validées, soit aucune (transaction base de données). Les erreurs sont toutes renvoyées, pas seulement la première. | |
 | RG-12 | Statut de période : `ON_HOLD` et `CLOSED` bloquent la validation ; seul `OPEN` l'autorise. La réouverture par rôle de clôture est hors MVP. | CTL-03 |
 | RG-18 | Dans une pièce, les lignes **statistiques** (classe 8) s'équilibrent entre elles, et les lignes financières entre elles : une écriture d'heures ne compense jamais un montant financier. | |
 | RG-19 | La classe 8 et les natures HE sont **exclues de tout état financier** (balance, bilan, compte de résultat). Appliquée au lot L3. | CTL-10 |
+| RG-20 | L'**entité juridique est active** : une entité désactivée ne peut plus rien valider. | |
+| RG-21 | Toutes les lignes d'une **pièce** ont la **même date comptable**, qui est la date du document. | |
 
 ### 5.2 Structure de compte et dimensions
 

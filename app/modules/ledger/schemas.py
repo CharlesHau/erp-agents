@@ -116,10 +116,11 @@ class NumberSequenceCreate(BaseModel):
     padding: int = 6
     next_number: int = 1
     is_active: bool = True
+    is_continuous: bool = True
 
 
 class NumberSequencePatch(BaseModel):
-    """name, is_active, next_number, prefix, padding ; tout autre champ est refusé."""
+    """name, is_active, next_number, prefix, padding, is_continuous ; tout autre champ est refusé."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -128,6 +129,7 @@ class NumberSequencePatch(BaseModel):
     next_number: int | None = None
     prefix: str | None = None
     padding: int | None = None
+    is_continuous: bool | None = None
 
 
 class NumberSequenceOut(BaseModel):
@@ -138,6 +140,7 @@ class NumberSequenceOut(BaseModel):
     next_number: int
     last_allocated: int | None
     is_active: bool
+    is_continuous: bool
     preview: str | None  # None si la séquence est épuisée
 
 
@@ -323,3 +326,40 @@ class JournalSummaryOut(BaseModel):
 class JournalDetailOut(JournalOut):
     lines: list[JournalLineOut]
     summary: list[JournalSummaryOut]
+
+
+# --- Validation des journaux (T-010) ---------------------------------------
+
+class PostedLineOut(BaseModel):
+    line_number: int
+    account: str
+    display_value: str
+    currency: str
+    transaction_amount: str
+    exchange_rate: str
+    accounting_amount: str
+    text: str | None
+
+
+class PeriodOut(BaseModel):
+    fiscal_year: str
+    number: int
+
+
+class VoucherOut(BaseModel):
+    voucher: str
+    provisional: bool = False
+    accounting_date: date
+    period: PeriodOut
+    journal_name: str
+    journal_number: str
+    transaction_type: str
+    posted_at: datetime | None
+    lines: list[PostedLineOut]
+
+
+class PostingOut(BaseModel):
+    journal_number: str
+    status: str
+    dry_run: bool
+    vouchers: list[VoucherOut]

@@ -158,3 +158,16 @@ def fr01_draft_balanced(client, fr01_gen_journal):
         assert r.status_code == 201, r.text
         lines.append(r.json())
     return {"number": number, "lines": lines}
+
+
+@pytest.fixture
+def fr01_ready_to_post(client, fr01_draft_balanced):
+    """`fr01_draft_balanced` + exercice 2026-2027 du calendrier JUL-JUN créé et période n° 1
+    (juillet 2026) ouverte pour FR01 (les autres restent ON_HOLD). Réutilisable par T-011."""
+    r = client.post("/fiscal-calendars/JUL-JUN/years", json={"start_date": "2026-07-01"})
+    assert r.status_code == 201, r.text
+    year = r.json()["name"]
+    r = client.patch(f"/legal-entities/FR01/period-statuses/JUL-JUN/{year}/1",
+                     json={"status": "OPEN"})
+    assert r.status_code == 200, r.text
+    return fr01_draft_balanced

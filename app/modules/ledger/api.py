@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
@@ -5,6 +7,7 @@ from app.core.db import get_session
 from app.core.errors import BusinessRuleViolation
 from app.modules.ledger import dimensions as combos
 from app.modules.ledger import journals
+from app.modules.ledger import posting
 from app.modules.ledger import services
 from app.modules.ledger.schemas import (
     CombinationValueOut,
@@ -32,6 +35,10 @@ from app.modules.ledger.schemas import (
     LedgerPatch,
     LedgerPut,
     NumberSequenceCreate,
+    PeriodOut,
+    PostedLineOut,
+    PostingOut,
+    VoucherOut,
     NumberSequenceOut,
     NumberSequencePatch,
     MainAccountCreate,
@@ -478,7 +485,7 @@ def _sequence_out(session: Session, s) -> NumberSequenceOut:
     return NumberSequenceOut(
         code=s.code, name=s.name, prefix=s.prefix, padding=s.padding,
         next_number=s.next_number, last_allocated=s.last_allocated, is_active=s.is_active,
-        preview=_preview(session, s),
+        is_continuous=s.is_continuous, preview=_preview(session, s),
     )
 
 
@@ -534,7 +541,7 @@ def patch_sequence(
         services.update_number_sequence(
             session, code, seq,
             name=body.name, is_active=body.is_active, next_number=body.next_number,
-            prefix=body.prefix, padding=body.padding,
+            prefix=body.prefix, padding=body.padding, is_continuous=body.is_continuous,
             other_fields=(body.model_extra or {}).keys(),
         ),
     )
@@ -686,3 +693,54 @@ def delete_journal_line(
 ):
     journals.delete_line(session, code, number, line)
     return Response(status_code=204)
+
+
+# --- Validation des journaux (T-010) ----------------------------------------
+
+def _voucher_out(e) -> VoucherOut:
+    return VoucherOut(
+        voucher=e.voucher, provisional=e.provisional, accounting_date=e.accounting_date,
+        period=PeriodOut(fiscal_year=e.fiscal_year, number=e.period_number),
+        journal_name=e.journal_name, journal_number=e.journal_number,
+        transaction_type=e.transaction_type, posted_at=e.posted_at,
+        lines=[
+            PostedLineOut(
+                line_number=ln.line_number, account=ln.account, display_value=ln.display_value,
+                currency=ln.currency, transaction_amount=str(ln.transaction_amount),
+                exchange_rate=format(ln.exchange_rate.normalize(), "f"), accounting_amount=str(ln.accounting_amount),
+                text=ln.text)
+            for ln in e.lines])
+
+
+@router.post(
+    "/legal-entities/{code}/journals/{number}/post", response_model=PostingOut,
+    tags=["journals"],
+)
+def post_journal(
+    code: str, number: str, dry_run: bool = False, session: Session = Depends(get_session)
+):
+    result = posting.post_journal(session, code, number, dry_run=dry_run)
+    return PostingOut(
+        journal_number=result.journal_number, status=result.status, dry_run=result.dry_run,
+        vouchers=[_voucher_out(e) for e in result.entries])
+
+
+@router.get(
+    "/legal-entities/{code}/vouchers/{voucher}", response_model=VoucherOut,
+    tags=["vouchers"],
+)
+def read_voucher(code: str, voucher: str, session: Session = Depends(get_session)):
+    return _voucher_out(posting.read_voucher(session, code, voucher))
+
+
+@router.get(
+    "/legal-entities/{code}/general-journal-entries", response_model=list[VoucherOut],
+    tags=["vouchers"],
+)
+def list_general_journal_entries(
+    code: str, from_date: date | None = None, to_date: date | None = None,
+    journal_name: str | None = None, transaction_type: str | None = None,
+    account: str | None = None, session: Session = Depends(get_session),
+):
+    return [_voucher_out(e) for e in posting.list_entries(
+        session, code, from_date, to_date, journal_name, transaction_type, account)]

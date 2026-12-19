@@ -16,6 +16,7 @@ from app.modules.ledger.models import (
     DimensionValue,
     DimensionValueLegalEntity,
     FinancialDimension,
+    GeneralJournalAccountEntry,
     JournalName,
     Ledger,
     MainAccount,
@@ -531,6 +532,7 @@ def create_number_sequence(
     padding: int = 6,
     next_number: int = 1,
     is_active: bool = True,
+    is_continuous: bool = True,
 ) -> NumberSequence:
     entity = foundation.read_legal_entity(session, entity_code)
     violations = []
@@ -545,12 +547,14 @@ def create_number_sequence(
     violations += _check_prefix_padding(prefix, padding)
     if isinstance(next_number, bool) or not isinstance(next_number, int) or next_number < 1:
         violations.append(_invalid("Le prochain numéro doit être supérieur ou égal à 1.", "next_number"))
+    if not isinstance(is_continuous, bool):
+        violations.append(_invalid("is_continuous doit être un booléen.", "is_continuous"))
     _raise(violations)
     if _find_sequence(session, entity, code) is not None:
         raise _duplicate(f"La séquence {code} existe déjà pour l'entité {entity.code}.")
     seq = NumberSequence(
         legal_entity_id=entity.id, code=code, name=name, prefix=prefix, padding=padding,
-        next_number=next_number, is_active=is_active,
+        next_number=next_number, is_active=is_active, is_continuous=is_continuous,
     )
     try:
         with session.begin_nested():
@@ -572,6 +576,7 @@ def update_number_sequence(
     prefix: str | None = None,
     padding: int | None = None,
     other_fields: Iterable[str] = (),
+    is_continuous: bool | None = None,
 ) -> NumberSequence:
     seq = read_number_sequence(session, entity_code, code, lock=True)
     violations = [
@@ -611,6 +616,16 @@ def update_number_sequence(
                 )
             elif not any(v.field in ("prefix", "padding") for v in violations):
                 seq.prefix, seq.padding = new_prefix, new_padding
+    if is_continuous is not None:
+        if not isinstance(is_continuous, bool):
+            violations.append(_invalid("is_continuous doit être un booléen.", "is_continuous"))
+        elif is_continuous != seq.is_continuous:
+            if seq.last_allocated is not None:
+                violations.append(_invalid(
+                    "is_continuous n'est plus modifiable après la première attribution.",
+                    "is_continuous"))
+            else:
+                seq.is_continuous = is_continuous
     if is_active is not None:
         seq.is_active = is_active
     _raise(violations)
@@ -655,6 +670,17 @@ def allocate_number(session: Session, sequence_id) -> str:
     seq.last_allocated = number
     session.flush()
     return result
+
+
+def allocate_number_detached(session: Session, sequence_id) -> str:
+    """Séquence non continue (ADR-005) : attribue le numéro dans une session séparée, validée
+    aussitôt. Le numéro reste consommé même si la transaction de l'appelant est annulée
+    (trou admis). La session séparée est ouverte sur le même moteur que celle de l'appelant ;
+    si celle-ci est liée à une connexion déjà en transaction (tests), un savepoint est utilisé."""
+    with Session(bind=session.get_bind(), join_transaction_mode="create_savepoint") as own:
+        number = allocate_number(own, sequence_id)
+        own.commit()
+    return number
 
 
 def _sequence_for_entity(
@@ -985,6 +1011,25 @@ def load_chart_of_accounts(
                 **flags,
             )
             obj = accounts.get(number)
+            if obj is not None:
+                changed = [
+                    label_
+                    for label_, new, old in (
+                        ("type", values["account_type"], obj.account_type),
+                        ("nature de reporting", values["reporting_nature_id"],
+                         obj.reporting_nature_id),
+                    )
+                    if new != old
+                ]
+                if changed and session.scalar(
+                    select(GeneralJournalAccountEntry.id)
+                    .where(GeneralJournalAccountEntry.main_account_id == obj.id).limit(1)
+                ) is not None:
+                    errors.append(_invalid(
+                        f"{label}changement de {' et de '.join(changed)} refusé : le compte a "
+                        "des écritures validées (RG-07).",
+                        "account_type" if "type" in changed else "reporting_nature"))
+                    continue
             if obj is not None:
                 # La saisie manuelle est un paramétrage de l'application (décision du
                 # 18/12/2026) : le référentiel ne fournit que la valeur initiale. Un

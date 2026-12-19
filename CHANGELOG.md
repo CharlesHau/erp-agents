@@ -42,6 +42,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Saisie du journal général en brouillon : création d'un journal numéroté automatiquement (par exemple `J-000001`), puis ajout, modification et suppression de ses lignes tant qu'il n'est pas validé.
 - Contrôle de chaque ligne dès la saisie : combinaison de dimensions, refus d'un compte à saisie manuelle bloquée, débit ou crédit strictement positif, nombre de décimales de la devise, date d'extourne exigée pour les comptes d'encours. Toutes les erreurs d'une ligne sont renvoyées d'un coup.
 - Récapitulatif débit / crédit / écart par pièce et par devise, à titre indicatif (l'équilibre est contrôlé à la validation).
+- Validation des journaux en écritures comptables définitives : un journal validé ne peut plus être modifié. Tout ou rien : si une pièce est refusée, rien n'est validé et toutes les erreurs sont renvoyées d'un coup.
+- Numéros de document automatiques, attribués par le nom de journal à la validation (par exemple `OD00001`, `MFA00001`). Le format est paramétrable, et la séquence peut être continue ou non. La date du document est la date comptable saisie.
+- Une pièce par regroupement de lignes du brouillon, avec sa date comptable unique.
+- Contrôles à la validation : entité active, période ouverte, conversion de devise, équilibre de chaque pièce, classe 8 équilibrée à part, une seule date par pièce.
+- Validation à blanc : affiche les pièces qui seraient créées, avec leur numéro prévisionnel, sans rien enregistrer ni consommer de numéro.
+- Écritures validées non modifiables en base, y compris le journal validé et ses lignes.
+- Un compte qui a des écritures validées ne peut plus changer de type ni de nature de reporting au rechargement du référentiel.
 
 ### Modifié
 
