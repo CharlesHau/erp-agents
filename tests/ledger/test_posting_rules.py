@@ -531,16 +531,28 @@ def test_rg20_entite_active_acceptee_et_dry_run_aussi(client, fr01_ready_to_post
     assert error_codes(post(client, n, dry_run=True)) == ["RG-20"]
 
 
-def test_c08_ligne_sans_voucher_group_refusee(client, fr01_ready_to_post):
-    n = new_draft(client, [*piece("A"), rev("10.00", voucher_group=None),
-                           cash("10.00", voucher_group=None)])
+def _blank_groups(db_session, number, value):
+    """Ligne sans groupe : seul un état déjà en base peut le produire (T-014 : la saisie
+    attribue un groupe par défaut)."""
+    db_session.execute(text(
+        "update journal_line set voucher_group = :v where header_id = "
+        "(select id from journal_header where journal_number = :n) and voucher_group <> 'A'"),
+        {"v": value, "n": number})
+    db_session.flush()
+
+
+def test_c08_ligne_sans_voucher_group_refusee(client, db_session, fr01_ready_to_post):
+    n = new_draft(client, [*piece("A"), rev("10.00", voucher_group="B"),
+                           cash("10.00", voucher_group="B")])
+    _blank_groups(db_session, n, None)
     errs = errors(post(client, n))
     assert errs[0][0] == "REF-INVALID" and "voucher_group" in errs[0][1]
     assert journal_status(client, n) == "DRAFT"
 
 
-def test_c08_voucher_group_blanc_refuse(client, fr01_ready_to_post):
-    n = new_draft(client, [rev("10.00", voucher_group="  "), cash("10.00", voucher_group="  ")])
+def test_c08_voucher_group_blanc_refuse(client, db_session, fr01_ready_to_post):
+    n = new_draft(client, [rev("10.00", voucher_group="B"), cash("10.00", voucher_group="B")])
+    _blank_groups(db_session, n, "  ")
     assert error_codes(post(client, n))[0] == "REF-INVALID"
 
 

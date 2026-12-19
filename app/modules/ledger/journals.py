@@ -4,10 +4,11 @@ Les contrôles de ligne sont groupés (RG-10). La validation comptable (équilib
 numéros de pièce) relève de T-010. Aucun commit ici : la transaction est celle de l'appelant.
 
 Relecture des dimensions : la combinaison est relue en base ; la provenance (ENTERED,
-DEFAULT, FIXED, DERIVED) n'est pas conservée et est donc nulle à la relecture, comme pour
-`GET /charts-of-accounts/{code}/dimension-combinations/{valeur}`.
+DEFAULT, FIXED, DERIVED) n'est pas conservée, elle est recalculée à la lecture à partir des
+règles du compte (`dimensions.read_stored_combinations`).
 """
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -315,10 +316,52 @@ def _stored_dimensions(session: Session, combination_id) -> dict[str, str | None
 
 # --- Lignes -----------------------------------------------------------------
 
+_AUTO_GROUP = re.compile(r"^P(\d+)$")
+
+
+def default_voucher_group(
+    session: Session, header: JournalHeader, accounting_date: date
+) -> str:
+    """Groupe de pièce d'une ligne ajoutée sans `voucher_group`.
+
+    Règle (inspirée de l'option D365 « nouveau numéro de pièce : en équilibre ») :
+    - la ligne reprend le groupe de la dernière ligne du journal (plus grand `line_number`) si
+      ce groupe est renseigné, si la date comptable est celle de cette ligne et si la pièce de
+      ce groupe n'est pas encore équilibrée ;
+    - sinon (journal vide, groupe vide, date différente, pièce équilibrée) : nouveau groupe
+      `P<n>`, n = plus grand numéro `P<n>` existant dans le journal + 1 (1 si aucun).
+
+    « Équilibrée » : en devise de transaction, par devise, sur les lignes de ce groupe ; les
+    lignes statistiques s'équilibrent entre elles (RG-18), comme au contrôle de validation.
+    Le groupe est ouvert dès qu'un solde (devise, financier/statistique) est non nul.
+    L'appelant tient le verrou du journal."""
+    lines = list(session.scalars(
+        select(JournalLine).where(JournalLine.header_id == header.id)
+        .order_by(JournalLine.line_number)))
+    last = lines[-1] if lines else None
+    if last is not None and (last.voucher_group or "").strip() \
+            and last.accounting_date == accounting_date:
+        group = last.voucher_group
+        balances: dict[tuple[bool, str], Decimal] = {}
+        for ln in lines:
+            if ln.voucher_group != group:
+                continue
+            key = (ln.main_account.is_statistical, ln.transaction_currency.code)
+            balances[key] = balances.get(key, Decimal(0)) \
+                + (ln.debit or Decimal(0)) - (ln.credit or Decimal(0))
+        if any(total != 0 for total in balances.values()):
+            return group
+    numbers = [int(m.group(1)) for ln in lines
+               if (m := _AUTO_GROUP.match(ln.voucher_group or ""))]
+    return f"P{max(numbers, default=0) + 1}"
+
+
 def add_line(session: Session, entity_code: str, number: str, **raw) -> JournalLine:
     entity = _entity(session, entity_code)
     header = _find_header(session, entity, number, lock=True)  # verrou : line_number séquentiel
     _require_draft(header)
+    if not (raw.get("voucher_group") or "").strip() and raw.get("accounting_date") is not None:
+        raw["voucher_group"] = default_voucher_group(session, header, raw["accounting_date"])
     values, (account, currency, combination) = _check_and_clean(session, entity, header, raw)
     last = session.scalar(
         select(func.max(JournalLine.line_number)).where(JournalLine.header_id == header.id))
@@ -407,21 +450,10 @@ def delete_line(session: Session, entity_code: str, number: str, line_number: in
 
 def read_dimensions_by_combination(
     session: Session, combination_ids: set[uuid.UUID]
-) -> dict[uuid.UUID, list[tuple[str, str | None, None]]]:
-    """Dimensions (ordre de la structure) de chaque combinaison, en deux requêtes."""
-    dims = list(session.scalars(
-        select(FinancialDimension).order_by(FinancialDimension.display_order)))
-    found: dict[uuid.UUID, dict[uuid.UUID, str]] = {cid: {} for cid in combination_ids}
-    if combination_ids:
-        rows = session.execute(
-            select(DimensionCombinationValue.combination_id,
-                   DimensionCombinationValue.dimension_id, DimensionValue.value)
-            .join(DimensionValue,
-                  DimensionValue.id == DimensionCombinationValue.dimension_value_id)
-            .where(DimensionCombinationValue.combination_id.in_(combination_ids)))
-        for cid, did, value in rows:
-            found[cid][did] = value
-    return {cid: [(d.code, vals.get(d.id), None) for d in dims] for cid, vals in found.items()}
+) -> dict[uuid.UUID, list[tuple[str, str | None, str | None]]]:
+    """Dimensions (ordre de la structure) de chaque combinaison, provenance recalculée
+    (voir `dimensions.read_stored_combinations`)."""
+    return combos.read_stored_combinations(session, combination_ids)
 
 
 def fmt(value: Decimal | None, decimals: int) -> str | None:

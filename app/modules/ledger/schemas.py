@@ -239,7 +239,7 @@ class DimensionCombinationIn(BaseModel):
 class CombinationValueOut(BaseModel):
     dimension: str
     value: str | None
-    source: str | None  # ENTERED, DEFAULT, FIXED, DERIVED ; absent à la relecture
+    source: str | None  # ENTERED, DEFAULT, FIXED, DERIVED ; None si la dimension n'a pas de valeur
 
 
 class DimensionCombinationOut(BaseModel):

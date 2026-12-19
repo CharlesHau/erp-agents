@@ -93,14 +93,15 @@ def test_c06_recapitulatif_par_piece_et_devise(client, fr01_gen_journal, fr01_dr
     assert all(isinstance(s["total_debit"], str) for s in summary)
 
 
-def test_c06_lecture_lignes_chaines_et_provenance_nulle(client, fr01_draft_balanced):
+def test_c06_lecture_lignes_chaines_et_provenance_recalculee(client, fr01_draft_balanced):
     j = client.get(f"{BASE}/{fr01_draft_balanced['number']}").json()
     first = j["lines"][0]
     assert first["debit"] is None and first["credit"] == "1000.00"
     assert first["display_value"] == "706100-PAR-CA01-CO_TEN-CO--999"
     assert first["account"] == "706100" and first["line_number"] == 1
     assert {d["dimension"]: d["value"] for d in first["dimensions"]}["Interco"] == "999"
-    assert all(d["source"] is None for d in first["dimensions"])
+    srcs = {d["dimension"]: d["source"] for d in first["dimensions"]}
+    assert srcs["Interco"] == "DEFAULT" and srcs["NatureFlux"] is None
     assert j["lines"][1]["debit"] == "1000.00"
 
 

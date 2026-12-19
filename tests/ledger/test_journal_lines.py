@@ -49,7 +49,7 @@ def test_c02_ligne_706100_enregistree(client, jr):
     assert j["line_number"] == 1 and j["credit"] == "1000.00" and j["debit"] is None
     assert j["currency"] == "EUR" and j["account"] == "706100"
     dims = {d["dimension"]: d for d in j["dimensions"]}
-    assert dims["Interco"]["value"] == "999" and dims["Interco"]["source"] is None
+    assert dims["Interco"]["value"] == "999" and dims["Interco"]["source"] == "DEFAULT"
     assert dims["NatureReporting"]["value"] == "CA01"
     assert dims["LigneService"]["value"] == "CO"
 
