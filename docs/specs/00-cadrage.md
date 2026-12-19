@@ -343,6 +343,7 @@ T-012 peut être menée en parallèle de T-008 une fois T-006 terminée ; elle s
 | D-10 | « O≠AT » (spec 01 §6.1) = ligne de service dérivée du type de mission ; la ligne de service AT reste une valeur de secours, jamais dérivée d'un type de mission. Une entité créée après le chargement des dimensions n'a qu'Interco 999 tant qu'on ne lui crée pas ses valeurs. |
 | D-11 | Le moteur de combinaisons ne corrige jamais une saisie en silence. Dès que le compte est saisi, la nature de reporting est remplie automatiquement ; la ligne de service découle du type de mission dès qu'il est saisi. Le paramétrage par compte d'une valeur par défaut modifiable ou imposée viendra avec T-013. |
 | D-12 | Valeurs par défaut et caractère modifiable paramétrables par compte et par dimension (ADR-004, 19/12/2026). Une nature de reporting rendue modifiable n'accepte que les natures du même regroupement ; limite acceptée : CA00 regroupe produits et charges. |
+| D-13 | Numéros de document attribués automatiquement à la validation par la séquence du journal, continue ou non ; date du document = date comptable ; type de transaction sur chaque pièce (ADR-005, 19/12/2026). Une pièce multi-devises est acceptée si elle s'équilibre en devise comptable ; une ligne dont le montant converti s'arrondit à zéro est refusée. |
 
 ### 10.2 Ouvertes
 

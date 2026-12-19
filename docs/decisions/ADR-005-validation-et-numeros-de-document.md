@@ -1,6 +1,6 @@
 # ADR-005 — Validation des journaux et numéros de document
 
-Date : 19/12/2026 · Statut : **proposé** — à valider par Charles avec la PR de T-010 (tâche structurante)
+Date : 19/12/2026 · Statut : **accepté** — validé par Charles le 19/12/2026 (PR #11)
 
 ## Contexte
 
