@@ -32,7 +32,7 @@ Aucune installation locale : tout se passe dans le navigateur.
 
 1. Sur la page GitHub du dépôt, cliquer sur **Code**, onglet **Codespaces**, puis **Create codespace on main** (ou sur la branche à tester).
 2. Attendre la fin de l'installation (quelques minutes à la première création : base PostgreSQL, dépendances, migrations, données de démonstration). La progression s'affiche dans le terminal « Creating codespace ».
-3. L'API démarre toute seule ; le port 8000 (« API ERP ») s'ouvre dans un nouvel onglet sur la page interactive `/docs`. Si l'onglet ne s'ouvre pas, aller dans l'onglet **Ports**, puis cliquer sur l'icône globe de la ligne « API ERP » (l'adresse racine redirige vers `/docs`).
+3. L'API démarre toute seule ; le port 8000 (« API ERP ») s'ouvre dans un nouvel onglet sur la page interactive `/docs`. Si l'onglet ne s'ouvre pas, aller dans l'onglet **Ports**, puis cliquer sur l'icône globe de la ligne « API ERP » (l'adresse racine redirige vers `/docs`). Une erreur **502 Bad Gateway** juste après le démarrage signifie que l'API n'a pas encore fini de démarrer : patienter quelques secondes et recharger l'onglet, ou ajouter `/docs` à la fin de l'adresse.
 4. Les journaux de l'API sont dans `/tmp/api.log` ; pour la relancer à la main : `setsid nohup uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/api.log 2>&1 &`.
 
 Quota et coût : GitHub offre un quota gratuit mensuel d'heures de Codespaces (selon l'offre du compte). **Arrêter le Codespace après usage** (menu Codespaces, **Stop current codespace**) : un Codespace actif consomme le quota, un Codespace arrêté seulement un peu de stockage. Le supprimer quand il ne sert plus.
