@@ -1,3 +1,6 @@
+from datetime import date, datetime
+from decimal import Decimal
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -240,3 +243,83 @@ class DimensionCombinationOut(BaseModel):
     display_value: str
     account: str
     dimensions: list[CombinationValueOut]
+
+
+# --- Saisie du journal général (T-009) --------------------------------------
+
+class JournalCreate(BaseModel):
+    journal_name: str
+    description: str | None = None
+
+
+class JournalOut(BaseModel):
+    journal_number: str
+    journal_name: str
+    description: str | None
+    status: str
+    posted_at: datetime | None
+    line_count: int
+
+
+class JournalLineIn(BaseModel):
+    accounting_date: date
+    voucher_group: str | None = None
+    account: str
+    dimensions: dict[str, str | None] = {}
+    description: str | None = None
+    currency: str
+    debit: Decimal | None = None
+    credit: Decimal | None = None
+    reversal_date: date | None = None
+    proj_id: str | None = None
+    worker: str | None = None
+    quantity: Decimal | None = None
+
+
+class JournalLinePatch(BaseModel):
+    """Seuls les champs envoyés sont modifiés (`model_fields_set`) ; `null` efface un champ
+    facultatif. `dimensions`, si envoyé, remplace l'ensemble des dimensions saisies."""
+
+    accounting_date: date | None = None
+    voucher_group: str | None = None
+    account: str | None = None
+    dimensions: dict[str, str | None] | None = None
+    description: str | None = None
+    currency: str | None = None
+    debit: Decimal | None = None
+    credit: Decimal | None = None
+    reversal_date: date | None = None
+    proj_id: str | None = None
+    worker: str | None = None
+    quantity: Decimal | None = None
+
+
+class JournalLineOut(BaseModel):
+    line_number: int
+    accounting_date: date
+    voucher_group: str | None
+    account: str
+    account_name: str
+    display_value: str
+    dimensions: list[CombinationValueOut]
+    description: str | None
+    currency: str
+    debit: str | None
+    credit: str | None
+    reversal_date: date | None
+    proj_id: str | None
+    worker: str | None
+    quantity: str | None
+
+
+class JournalSummaryOut(BaseModel):
+    voucher_group: str | None
+    currency: str
+    total_debit: str
+    total_credit: str
+    difference: str
+
+
+class JournalDetailOut(JournalOut):
+    lines: list[JournalLineOut]
+    summary: list[JournalSummaryOut]

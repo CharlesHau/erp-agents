@@ -1,6 +1,6 @@
 # Module Grand livre (`ledger`)
 
-État au 19/12/2026 : T-008 terminée (journaux et numérotation, voir « Journaux et numérotation ») ; T-013 en revue (structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
+État au 19/12/2026 : T-008 terminée (journaux et numérotation, voir « Journaux et numérotation ») ; T-009 terminée (saisie du journal en brouillon, voir « Saisie du journal général (brouillon) ») ; T-013 en revue (structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
 
 Périmètre général des règles de gestion : `docs/specs/00-cadrage.md` (§5). Contenu du référentiel (plan de comptes, natures, indicateurs de contrôle) : `docs/specs/01-plan-de-comptes-et-dimensions.md`. Conventions d'erreurs : ADR-001. Rattachement de l'entité au plan de comptes et au calendrier : ADR-003. Statut des périodes : `docs/modules/foundation.md`.
 
@@ -292,7 +292,7 @@ La lecture est disponible par `GET .../dimension-rules` (liste des règles du co
 
 Fiche : `docs/tasks/T-008.md`. Garde-fous de numérotation : RG-08 (numéros uniques, sans trou) et RG-09 (même entité), définis dans `docs/specs/00-cadrage.md` §5.1.
 
-Ce lot paramètre les **séquences** qui attribueront les numéros, et les **noms de journaux** (`GEN`, `OD`…). Aucun numéro de pièce n'est attribué à ce stade : l'attribution effective se fait à la validation (T-009 pour les journaux, **T-010 pour les pièces**).
+Ce lot paramètre les **séquences** qui attribueront les numéros, et les **noms de journaux** (`GEN`, `OD`…). Le numéro de journal est attribué à la création d'un brouillon (T-009). Aucun numéro de pièce n'est attribué à ce stade : l'attribution effective se fait à la validation (**T-010 pour les pièces**).
 
 ### Séquences de numérotation
 
@@ -347,11 +347,110 @@ Pour supporter ces clés, `number_sequence` porte une contrainte d'unicité sur 
 - `REF-UNKNOWN` (422) : séquence citée dans le corps inconnue pour l'entité.
 - `REF-NOT-FOUND` (404) : entité, séquence ou journal absent de l'URL.
 
+## Saisie du journal général (brouillon)
+
+Fiche : `docs/tasks/T-009.md`. Code : `app/modules/ledger/journals.py`. Seul le journal général (`GENERAL`) est saisi. Aucune écriture n'est validée à ce stade : la validation (équilibre, période, numéros de pièce, immuabilité) relève de T-010.
+
+### Objets gérés
+
+- **Journal** (`journal_header`) : entité, nom de journal (`GEN`…), numéro de journal (unique par entité), description, statut, date de validation (vide tant que le journal est un brouillon).
+- **Ligne** (`journal_line`) : numéro de ligne (unique dans le journal), date comptable, regroupement de pièce provisoire, compte, combinaison de dimensions retenue, description, devise de transaction, débit ou crédit, date d'extourne, projet, intervenant, quantité.
+
+Contraintes en base (migration `0010_journal_entry_drafts`) : un débit **ou** un crédit, strictement positif (RG-02) ; date d'extourne postérieure à la date comptable ; quantité positive ou nulle ; la ligne ne peut référencer qu'un en-tête de même entité et une combinaison du même compte.
+
+### Statuts et numéro de journal
+
+- Statuts : `DRAFT` (brouillon, seul créé et modifiable par l'API) et `POSTED` (validé, réservé à T-010 ; l'API ne le produit pas).
+- Le numéro de journal (`J-000001`, `J-000002`…) est attribué à la création du brouillon par la séquence de journal du ledger (voir « Séquence de journal du ledger »). Un brouillon supprimé laisse un trou dans la numérotation des **journaux**, ce qui est admis ; RG-08 vise les numéros de pièce.
+- Création refusée si le ledger n'a pas de séquence de journal (`REF-INVALID`), si le journal demandé est inconnu (`REF-UNKNOWN`) ou inactif (`REF-INVALID`).
+
+### Regroupement provisoire des pièces
+
+Le champ `voucher_group` (20 caractères au plus) regroupe les lignes d'une même pièce dans le brouillon. Ce regroupement est **provisoire** : il ne produit aucun numéro de pièce. Le numéro de pièce définitif est attribué à la validation (T-010), pour respecter RG-08.
+
+### Contrôles à la saisie d'une ligne
+
+Les contrôles s'appliquent à la ligne à la création comme à la modification (sur la ligne résultante). Toutes les violations sont renvoyées ensemble, chacune avec son code, son message et le champ concerné.
+
+| Contrôle | Code | Règle appliquée |
+|---|---|---|
+| Combinaison de dimensions : règles d'axes, dérivations, valeurs par défaut, entités autorisées, compte actif | RG-11, RG-13 à RG-16, RG-04 (compte actif) | `resolve_combination` ; voir « Combinaisons de dimensions » |
+| Saisie manuelle : compte dont la saisie manuelle est bloquée | RG-04 | refusé sur le journal général ; le message renvoie vers un module auxiliaire |
+| Débit ou crédit, strictement positif | RG-02 | ni les deux, ni aucun, ni un montant nul ou négatif |
+| Décimales du montant | REF-INVALID | au plus le nombre de décimales de la devise ; aucun arrondi automatique |
+| Devise inconnue | REF-UNKNOWN | |
+| Date d'extourne sur un compte à date d'extourne obligatoire | RG-17 | obligatoire, et postérieure à la date comptable |
+| Date d'extourne sur un autre compte | REF-INVALID | interdite |
+| Quantité | REF-INVALID | positive ou nulle si renseignée |
+| Longueur des champs `voucher_group`, `proj_id`, `worker` | REF-INVALID | 20 caractères au plus |
+
+Si la ligne est refusée, aucune combinaison de dimensions n'est enregistrée.
+
+**Non contrôlés à la saisie** (T-010) : la date comptable par rapport aux périodes (une période peut être ouverte après la saisie), l'équilibre du journal (RG-01, RG-06, RG-18), la conversion de devise (RG-05), l'attribution des numéros de pièce et l'immuabilité.
+
+### Modification et suppression
+
+- Ajout, modification et suppression de lignes, et suppression du journal : seulement si le journal est `DRAFT`. Sur un journal `POSTED` : `REF-INVALID`.
+- PATCH de ligne : seuls les champs envoyés changent ; `null` efface un champ facultatif (`accounting_date`, `account` et `currency` sont obligatoires). Si le compte change sans `dimensions`, les dimensions saisies sont vidées ; si le compte est inchangé, elles sont conservées. `dimensions`, envoyé, remplace l'ensemble.
+- Numérotation : les numéros de ligne existants ne changent jamais ; une nouvelle ligne prend le numéro suivant le plus élevé du journal.
+
+### Récapitulatif
+
+La lecture d'un journal renvoie `summary` : total débit, total crédit et écart, par regroupement de pièce et par devise (montants arrondis à la devise). Les lignes sans regroupement forment un groupe à part (`voucher_group` nul). Le récapitulatif est **informatif** : il ne bloque rien.
+
+### Routes API
+
+Routes vérifiées dans `app/modules/ledger/api.py`. Erreurs au format `{"errors": [{"code", "message", "field"}]}`. Entité, journal ou ligne absent de l'URL : `REF-NOT-FOUND` (404).
+
+| Méthode | Route | Description | Statut de succès |
+|---|---|---|---|
+| POST | `/legal-entities/{code}/journals` | Crée un brouillon (`journal_name`, `description`) ; numéro attribué | 201 |
+| GET | `/legal-entities/{code}/journals` | Liste les journaux ; filtres `status`, `journal_name` | 200 |
+| GET | `/legal-entities/{code}/journals/{number}` | Lit le journal, ses lignes (`lines`) et le récapitulatif (`summary`) | 200 |
+| DELETE | `/legal-entities/{code}/journals/{number}` | Supprime un brouillon et ses lignes | 204 |
+| POST | `/legal-entities/{code}/journals/{number}/lines` | Ajoute une ligne ; `line_number` attribué | 201 |
+| PATCH | `/legal-entities/{code}/journals/{number}/lines/{line}` | Modifie une ligne (mêmes contrôles sur la ligne résultante) | 200 |
+| DELETE | `/legal-entities/{code}/journals/{number}/lines/{line}` | Supprime une ligne | 204 |
+
+Corps de création de ligne : `accounting_date`, `account`, `currency`, `dimensions` (dimension → code), `voucher_group`, `description`, `debit` ou `credit`, `reversal_date`, `proj_id`, `worker`, `quantity`.
+
+Les lignes renvoient le compte, son libellé, la `display_value` et les dimensions retenues. La provenance (`source`) n'est pas conservée et vaut `null` à la relecture.
+
+#### Exemple : ligne de crédit sur 706100
+
+Journal `J-000001` (FR01, journal `GEN`) créé au préalable. Requête :
+
+```
+POST /legal-entities/FR01/journals/J-000001/lines
+{"accounting_date": "2026-12-19", "voucher_group": "P1", "account": "706100",
+ "dimensions": {"Agence": "PAR", "TypeMission": "CO_TEN"},
+ "currency": "EUR", "credit": "1000.00"}
+```
+
+Réponse (201) :
+
+```json
+{"line_number": 1, "accounting_date": "2026-12-19", "voucher_group": "P1",
+ "account": "706100", "account_name": "Honoraires récurrents",
+ "display_value": "706100-PAR-CA01-CO_TEN-CO--999",
+ "dimensions": [
+   {"dimension": "Agence", "value": "PAR", "source": null},
+   {"dimension": "NatureReporting", "value": "CA01", "source": null},
+   {"dimension": "TypeMission", "value": "CO_TEN", "source": null},
+   {"dimension": "LigneService", "value": "CO", "source": null},
+   {"dimension": "NatureFlux", "value": null, "source": null},
+   {"dimension": "Interco", "value": "999", "source": null}],
+ "description": null, "currency": "EUR", "debit": null, "credit": "1000.00",
+ "reversal_date": null, "proj_id": null, "worker": null, "quantity": null}
+```
+
+La nature de reporting `CA01` est dérivée du compte, la ligne de service `CO` du type de mission, et l'Interco `999` est la valeur par défaut.
+
 ## Règles appliquées
 
 - **RG-16** : une nature en-tête n'est jamais imputable.
 - **RG-19 / CTL-10** : classe 8 et natures HE exclues des états financiers. La contrainte est portée par les contrôles de compte décrits ci-dessus ; l'exclusion effective dans les états est traitée au lot L3.
-- **RG-04 / CTL-07** : un compte à saisie manuelle bloquée ne pourra être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions…), jamais par une écriture directe, afin que chaque écriture soit reliée à son objet de gestion. Le paramétrage existe ; le contrôle à la saisie relève de la validation des écritures (T-010).
+- **RG-04 / CTL-07** : un compte à saisie manuelle bloquée ne pourra être mouvementé que par un module auxiliaire (clients, fournisseurs, immobilisations, banque, missions…), jamais par une écriture directe, afin que chaque écriture soit reliée à son objet de gestion. Le paramétrage existe ; le contrôle à la saisie du journal général est fait par T-009 (voir « Saisie du journal général (brouillon) »), la validation des écritures par T-010.
 - **RG-03** : sans ledger, l'entité ne peut rien comptabiliser (voir `docs/modules/foundation.md`).
 - **RG-11** (règles d'axes) et **RG-14** (dimensions dérivées) : paramétrage en place (1 008 règles, dérivations de nature et de ligne de service) ; contrôle des combinaisons fait par `resolve_combination` (T-007, voir « Combinaisons de dimensions »).
 - **RG-13** (restriction par entité) : autorisations en place, création obligatoire pour Agence et Interco ; contrôlée à chaque résolution de combinaison (T-007).
@@ -396,6 +495,13 @@ Les comptes et plans sont identifiés par leur code métier ; les natures par le
 | GET | `/legal-entities/{code}/journal-names/{journal}` | Lit un journal | 200 |
 | PATCH | `/legal-entities/{code}/journal-names/{journal}` | Modifie `description`, `is_active`, `voucher_sequence` ; tout autre champ refusé (`REF-INVALID`) | 200 |
 | PATCH | `/legal-entities/{code}/ledger` | Fixe `journal_sequence` (code de séquence, ou `null` pour retirer). Seul champ modifiable du ledger ; `chart_of_accounts` et `fiscal_calendar` refusés (`REF-INVALID`) | 200 |
+| POST | `/legal-entities/{code}/journals` | Crée un brouillon de journal général ; numéro attribué. Détail : « Saisie du journal général (brouillon) » | 201 |
+| GET | `/legal-entities/{code}/journals` | Liste les journaux de l'entité (filtres `status`, `journal_name`) | 200 |
+| GET | `/legal-entities/{code}/journals/{number}` | Lit un journal avec ses lignes et son récapitulatif | 200 |
+| DELETE | `/legal-entities/{code}/journals/{number}` | Supprime un brouillon | 204 |
+| POST | `/legal-entities/{code}/journals/{number}/lines` | Ajoute une ligne contrôlée à la saisie | 201 |
+| PATCH | `/legal-entities/{code}/journals/{number}/lines/{line}` | Modifie une ligne (contrôles rejoués) | 200 |
+| DELETE | `/legal-entities/{code}/journals/{number}/lines/{line}` | Supprime une ligne d'un brouillon | 204 |
 
 Notes :
 
@@ -404,7 +510,7 @@ Notes :
 
 ## Hors périmètre à ce stade
 
-- Lignes de journal et origine des écritures : saisie manuelle, contrôle RG-04 selon l'origine, entité active à la validation (T-009 / T-010).
+- Origine des écritures autres que la saisie manuelle du journal général (auxiliaires) : contrôle RG-04 selon l'origine, entité active à la validation (T-010).
 - Désactivation ou suppression de combinaisons : non prévues, les combinaisons sont immuables.
 - Modification de la règle d'axe elle-même (`rule`) par l'API ; création de dimension. Valeurs par défaut et caractère modifiable : voir ci-dessus.
 - Valeurs par défaut par entité ou par utilisateur, et valeurs issues des auxiliaires (client, mission) : lots ultérieurs (ADR-004).
@@ -415,6 +521,7 @@ Notes :
 
 ## Historique
 
+- T-009 (19/12/2026) : saisie du journal général en brouillon (`journal_header`, `journal_line`, migration 0010), numéro de journal à la création, contrôles de ligne groupés à la saisie, récapitulatif par pièce, 7 routes. Terminée.
 - T-008 (19/12/2026) : séquences de numérotation par entité (`number_sequence`), noms de journaux (`journal_name`, type `GENERAL`), séquence de journal du ledger, clés composites « même entité » (RG-09), attribution sous verrou sans trou (RG-08), migration 0009, 9 routes. Terminée.
 - T-013 (18/12/2026) : valeur par défaut et caractère modifiable par règle d'axe (`default_value_id`, `is_editable`, migration 0008), route PATCH des règles, ordre de détermination revu, nature de reporting modifiable dans son regroupement, blocage de désactivation d'un défaut. Structurante : en revue, en attente de validation (ADR-004 à valider).
 - T-007 (18/12/2026) : combinaisons de dimensions (`dimension_combination`, migration 0007), résolution avec règles d'axes, dérivations, valeur par défaut, entités autorisées et erreurs groupées ; routes des combinaisons ; triggers d'immuabilité. Structurante : en revue, en attente de validation.

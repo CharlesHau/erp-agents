@@ -176,7 +176,7 @@ Une combinaison n'est créée **qu'après** validation complète (RG-11 à RG-16
 | Table | Colonnes clés |
 |---|---|
 | journal_header | legal_entity_id, journal_name_id, journal_number (unique par entité), description, status `DRAFT` / `POSTED` |
-| journal_line | header_id, line_number, accounting_date, voucher, dimension_combination_id, description, transaction_currency, debit, credit, exchange_rate, reversal_date (nullable), proj_id, worker, quantity |
+| journal_line | header_id, line_number, accounting_date, voucher_group (regroupement provisoire ; le numéro de pièce définitif est attribué à la validation, RG-08), main_account_id, dimension_combination_id (même compte, FK composite), description, transaction_currency_id, debit, credit, reversal_date (nullable), proj_id, worker, quantity — le taux de change est déterminé à la validation (RG-05) |
 
 **`general_journal_entry`** / **`general_journal_account_entry`** — écritures **validées** (immuables)
 | Table | Colonnes clés |

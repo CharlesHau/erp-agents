@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_session
 from app.core.errors import BusinessRuleViolation
 from app.modules.ledger import dimensions as combos
+from app.modules.ledger import journals
 from app.modules.ledger import services
 from app.modules.ledger.schemas import (
     CombinationValueOut,
@@ -18,7 +19,13 @@ from app.modules.ledger.schemas import (
     DimensionValuePatch,
     FinancialDimensionOut,
     LegalEntitiesPut,
+    JournalCreate,
+    JournalDetailOut,
+    JournalLineIn,
+    JournalLineOut,
+    JournalLinePatch,
     JournalNameCreate,
+    JournalOut,
     JournalNameOut,
     JournalNamePatch,
     LedgerOut,
@@ -579,3 +586,103 @@ def patch_journal(
             other_fields=(body.model_extra or {}).keys(),
         )
     )
+
+
+# --- Saisie du journal général (T-009) --------------------------------------
+
+def _entry_out(session: Session, h) -> JournalOut:
+    return JournalOut(
+        journal_number=h.journal_number, journal_name=h.journal_name.code,
+        description=h.description, status=h.status, posted_at=h.posted_at,
+        line_count=journals.count_lines(session, h))
+
+
+def _line_out(ln, dims) -> JournalLineOut:
+    d = ln.transaction_currency.decimals
+    return JournalLineOut(
+        line_number=ln.line_number, accounting_date=ln.accounting_date,
+        voucher_group=ln.voucher_group, account=ln.main_account.account_number,
+        account_name=ln.main_account.name, display_value=ln.combination.display_value,
+        dimensions=[CombinationValueOut(dimension=c, value=v, source=src) for c, v, src in dims],
+        description=ln.description, currency=ln.transaction_currency.code,
+        debit=journals.fmt(ln.debit, d), credit=journals.fmt(ln.credit, d),
+        reversal_date=ln.reversal_date, proj_id=ln.proj_id, worker=ln.worker,
+        quantity=None if ln.quantity is None else str(ln.quantity.normalize()),
+    )
+
+
+@router.post(
+    "/legal-entities/{code}/journals", response_model=JournalOut, status_code=201,
+    tags=["journals"],
+)
+def create_draft_journal(code: str, body: JournalCreate, session: Session = Depends(get_session)):
+    return _entry_out(
+        session, journals.create_journal(session, code, body.journal_name, body.description))
+
+
+@router.get("/legal-entities/{code}/journals", response_model=list[JournalOut], tags=["journals"])
+def list_draft_journals(
+    code: str, status: str | None = None, journal_name: str | None = None,
+    session: Session = Depends(get_session),
+):
+    return [_entry_out(session, h)
+            for h in journals.list_journals(session, code, status, journal_name)]
+
+
+@router.get(
+    "/legal-entities/{code}/journals/{number}", response_model=JournalDetailOut,
+    tags=["journals"],
+)
+def read_draft_journal(code: str, number: str, session: Session = Depends(get_session)):
+    h = journals.read_journal(session, code, number)
+    lines = list(h.lines)
+    dims = journals.read_dimensions_by_combination(
+        session, {ln.dimension_combination_id for ln in lines})
+    base = _entry_out(session, h)
+    return JournalDetailOut(
+        **base.model_dump(),
+        lines=[_line_out(ln, dims[ln.dimension_combination_id]) for ln in lines],
+        summary=journals.summarize(lines))
+
+
+@router.delete("/legal-entities/{code}/journals/{number}", status_code=204, tags=["journals"])
+def delete_draft_journal(code: str, number: str, session: Session = Depends(get_session)):
+    journals.delete_journal(session, code, number)
+    return Response(status_code=204)
+
+
+def _single_line_out(session: Session, ln) -> JournalLineOut:
+    dims = journals.read_dimensions_by_combination(session, {ln.dimension_combination_id})
+    return _line_out(ln, dims[ln.dimension_combination_id])
+
+
+@router.post(
+    "/legal-entities/{code}/journals/{number}/lines", response_model=JournalLineOut,
+    status_code=201, tags=["journals"],
+)
+def add_journal_line(
+    code: str, number: str, body: JournalLineIn, session: Session = Depends(get_session)
+):
+    return _single_line_out(session, journals.add_line(session, code, number, **body.model_dump()))
+
+
+@router.patch(
+    "/legal-entities/{code}/journals/{number}/lines/{line}", response_model=JournalLineOut,
+    tags=["journals"],
+)
+def patch_journal_line(
+    code: str, number: str, line: int, body: JournalLinePatch,
+    session: Session = Depends(get_session),
+):
+    changes = {k: getattr(body, k) for k in body.model_fields_set}
+    return _single_line_out(session, journals.update_line(session, code, number, line, changes))
+
+
+@router.delete(
+    "/legal-entities/{code}/journals/{number}/lines/{line}", status_code=204, tags=["journals"]
+)
+def delete_journal_line(
+    code: str, number: str, line: int, session: Session = Depends(get_session)
+):
+    journals.delete_line(session, code, number, line)
+    return Response(status_code=204)
