@@ -1,6 +1,6 @@
 # Module Grand livre (`ledger`)
 
-État au 19/12/2026 : T-008 terminée (journaux et numérotation, voir « Journaux et numérotation ») ; T-009 terminée (saisie du journal en brouillon, voir « Saisie du journal général (brouillon) ») ; T-013 en revue (structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
+État au 19/12/2026 : T-008 terminée (journaux et numérotation, voir « Journaux et numérotation ») ; T-009 terminée (saisie du journal en brouillon, voir « Saisie du journal général (brouillon) ») ; T-010 en revue (structurante, en attente de validation, voir « Validation des journaux ») ; T-013 en revue (structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
 
 Périmètre général des règles de gestion : `docs/specs/00-cadrage.md` (§5). Contenu du référentiel (plan de comptes, natures, indicateurs de contrôle) : `docs/specs/01-plan-de-comptes-et-dimensions.md`. Conventions d'erreurs : ADR-001. Rattachement de l'entité au plan de comptes et au calendrier : ADR-003. Statut des périodes : `docs/modules/foundation.md`.
 
@@ -79,6 +79,7 @@ Le plan `PCG-CABINET` et ses natures sont chargés depuis `data/referentiel/` (f
 - Le service `load_chart_of_accounts` crée ou met à jour, par code de nature et par numéro de compte, les natures (en-têtes d'abord) puis les comptes. Il applique les **mêmes contrôles** que l'API. Si une seule ligne est en erreur, **rien n'est écrit**.
 - Le chargement est **idempotent** : relancé sans changement du référentiel, il ne crée ni ne modifie rien.
 - Il renvoie, par type d'objet, le nombre de lignes `created`, `updated` et `unchanged`.
+- Un compte qui a des **écritures validées** ne peut pas changer de type ni de nature de reporting au rechargement : `REF-INVALID` préfixé `[compte XXXXXX]`, et rien n'est écrit (ADR-005 décision 10, RG-07).
 - Limite : un compte retiré du CSV n'est pas désactivé à ce stade (T-012).
 
 ## Dimensions financières
@@ -305,6 +306,7 @@ Une séquence appartient à **une entité** et s'identifie par un **code** (1 à
 | `next_number` | Prochain numéro, au moins 1, défaut 1. |
 | `last_allocated` | Dernier numéro attribué, vide tant qu'aucun numéro n'a été attribué. |
 | `is_active` | Défaut vrai. Une séquence inactive n'attribue plus rien. |
+| `is_continuous` | Défaut vrai. Séquence continue ou non (voir « Validation des journaux », ADR-005 décision 3). |
 
 - **Format** : `prefix` suivi de `next_number` complété de zéros à gauche sur `padding` chiffres. Exemple : séquence `VCH-GEN` avec préfixe `GEN-` et 6 chiffres, donne `GEN-000001`, puis `GEN-000002`.
 - **Attribution** : le service interne `allocate_number` verrouille la ligne de la séquence (`SELECT ... FOR UPDATE`), renvoie le numéro, puis avance `next_number`. Il ne valide rien : le numéro n'est **consommé que si la transaction de l'appelant est validée** (RG-08). Une attribution annulée (savepoint ou transaction annulée) laisse la séquence inchangée, donc sans trou. Deux attributions concurrentes sont sérialisées par le verrou : elles obtiennent deux numéros consécutifs et distincts.
@@ -316,7 +318,7 @@ Une séquence appartient à **une entité** et s'identifie par un **code** (1 à
 |---|---|
 | `name`, `is_active` | À tout moment. |
 | `next_number` | Seulement à la hausse (un recul est refusé en `REF-INVALID`, RG-08). |
-| `prefix`, `padding` | Seulement tant qu'aucun numéro n'a été attribué (`last_allocated` vide). |
+| `prefix`, `padding`, `is_continuous` | Seulement tant qu'aucun numéro n'a été attribué (`last_allocated` vide). |
 | `code` | Jamais. |
 
 ### Noms de journaux
@@ -360,7 +362,7 @@ Contraintes en base (migration `0010_journal_entry_drafts`) : un débit **ou** u
 
 ### Statuts et numéro de journal
 
-- Statuts : `DRAFT` (brouillon, seul créé et modifiable par l'API) et `POSTED` (validé, réservé à T-010 ; l'API ne le produit pas).
+- Statuts : `DRAFT` (brouillon, seul créé et modifiable par l'API) et `POSTED` (validé par T-010, voir « Validation des journaux »).
 - Le numéro de journal (`J-000001`, `J-000002`…) est attribué à la création du brouillon par la séquence de journal du ledger (voir « Séquence de journal du ledger »). Un brouillon supprimé laisse un trou dans la numérotation des **journaux**, ce qui est admis ; RG-08 vise les numéros de pièce.
 - Création refusée si le ledger n'a pas de séquence de journal (`REF-INVALID`), si le journal demandé est inconnu (`REF-UNKNOWN`) ou inactif (`REF-INVALID`).
 
@@ -446,6 +448,87 @@ Réponse (201) :
 
 La nature de reporting `CA01` est dérivée du compte, la ligne de service `CO` du type de mission, et l'Interco `999` est la valeur par défaut.
 
+## Validation des journaux
+
+Fiche : `docs/tasks/T-010.md`. Décision : `docs/decisions/ADR-005-validation-et-numeros-de-document.md`. Code : `app/modules/ledger/posting.py` (service `post_journal`). La validation transforme un brouillon (T-009) en **écritures comptables définitives**, qui ne peuvent plus être modifiées ni supprimées.
+
+### Numéros de document
+
+- Le **numéro de document** (`voucher`) est l'identifiant unique de la pièce dans l'entité. Il est attribué **automatiquement à la validation** par la séquence de pièces du nom de journal (ADR-005 décision 1, RG-08).
+- Exemples : une écriture de journal d'OD reçoit `OD00001`, une facture `MFA00001`. Le préfixe et le nombre de chiffres sont paramétrés sur la séquence (`GEN-` + 6 chiffres → `GEN-000001`).
+- Le numéro sert aussi à distinguer les transactions passées. Le type de transaction (`transaction_type`, repris du type du nom de journal : `GENERAL` aujourd'hui) indique l'origine ; banque, factures, opérations diverses, clôture et écritures automatiques s'ajouteront avec leurs modules (ADR-005 décision 4).
+- **Séquence continue** (défaut) : le numéro est attribué dans la transaction de validation. Si la validation échoue, il n'est pas consommé : aucun trou.
+- **Séquence non continue** : le numéro est attribué dans une transaction séparée, validée aussitôt. Tous les contrôles précèdent l'attribution : un refus ne consomme aucun numéro. Seul un incident technique survenant après l'attribution peut laisser un trou, admis pour ce type de séquence. Plus fluide en cas de forte concurrence.
+- `is_continuous` (défaut vrai) se modifie tant qu'aucun numéro n'a été attribué, comme le préfixe.
+- La **date du document** est la date comptable saisie sur les lignes, identique pour toute la pièce (RG-21).
+- Les numéros sont attribués dans l'ordre des pièces (date comptable, puis regroupement).
+
+### Pièces
+
+- Une **pièce = un regroupement `voucher_group`** du brouillon (ADR-005 décision 5). Un journal peut donc donner plusieurs pièces, chacune avec son numéro. Toute ligne doit porter un regroupement, sinon `REF-INVALID`.
+- Pour chaque pièce : une ligne d'en-tête (`general_journal_entry`, avec numéro, date comptable, période, journal, type de transaction, date de validation) et une ligne par ligne du brouillon (`general_journal_account_entry`, numérotée à partir de 1 dans la pièce : compte, combinaison de dimensions, devise, montant de transaction, taux, montant comptable).
+- Le journal passe à `POSTED` avec sa date de validation.
+
+### Contrôles et ordre d'application
+
+Tous les contrôles sont exécutés et **toutes** les violations sont collectées avant toute écriture (RG-10). Une seule violation refuse la validation de tout le journal, qui reste `DRAFT`. Ordre (ADR-005 décision 6) :
+
+1. **RG-20** : entité active.
+2. Journal déjà validé ou sans ligne (`REF-INVALID`).
+3. Relecture de chaque ligne comme à la saisie, le paramétrage ayant pu changer : combinaison de dimensions (RG-04, RG-11, RG-13 à RG-16), saisie manuelle (RG-04), débit ou crédit (RG-02), date d'extourne (RG-17), décimales et longueurs (`REF-INVALID`).
+4. Regroupement `voucher_group` obligatoire (`REF-INVALID`).
+5. **RG-21** : une seule date comptable par pièce.
+6. **RG-03 / RG-12** : date dans une période ouverte de l'entité (`get_open_period`).
+7. **RG-05** : conversion vers la devise comptable au taux de la date (`get_rate`). Un montant converti arrondi à zéro est refusé (RG-05).
+8. **RG-01 / RG-06** : équilibre de la pièce en devise comptable. **RG-18** : lignes statistiques équilibrées entre elles, séparément.
+9. Séquence de pièces : séquence inactive (`REF-INVALID`), numéro épuisé, numéro déjà pris (**RG-08**, 422, journal inchangé).
+
+Une fois tout contrôlé, les numéros sont attribués dans l'ordre des pièces (voir « Numéros de document »).
+
+### Conversion et arrondi
+
+- Le taux vient de `get_rate` vers la devise comptable de l'entité, à la date comptable. Sans taux, refus (RG-05).
+- Montant comptable = montant de transaction × taux, **arrondi au demi supérieur** à la décimale de la devise comptable.
+- **Convention de signe** : débit positif, crédit négatif, pour les montants de transaction comme pour les montants comptables. Le signe est le même sur les deux.
+- **Équilibre** : la pièce doit s'équilibrer **en devise comptable** (RG-01). Une pièce multi-devises est donc acceptée si elle s'équilibre en devise comptable. Si elle s'équilibre en devise de transaction mais pas après conversion et arrondi, c'est **RG-06** : aucune tolérance d'arrondi automatique (ADR-005).
+
+### Exemple de pièce validée
+
+Brouillon `J-000001` de FR01 (journal `GEN`), pièce `P1` du 15/07/2026 : 706100 crédit 1 000,00 EUR, 530000 débit 1 000,00 EUR. Après validation, la pièce `GEN-000001` (période 1 de l'exercice, type `GENERAL`) contient :
+
+| Ligne | Compte | Montant transaction | Montant comptable | Taux |
+|---|---|---|---|---|
+| 1 | 706100 | -1000.00 | -1000.00 | 1 |
+| 2 | 530000 | +1000.00 | +1000.00 | 1 |
+
+### Validation à blanc
+
+`?dry_run=true` exécute tous les contrôles et renvoie les pièces qui seraient créées : numéro **prévisionnel**, période, montants convertis. Rien n'est écrit, le statut ne change pas, aucun numéro n'est consommé. Deux `dry_run` successifs donnent le même résultat.
+
+### Immuabilité (RG-07)
+
+- Triggers de la migration `0011` : `UPDATE`, `DELETE` et `TRUNCATE` refusés sur `general_journal_entry` et `general_journal_account_entry` (fonction `forbid_update_delete()`, migration `0007`). Une correction passe par une **contre-passation** (T-011) : une nouvelle pièce liée par `reversed_entry_id`, l'originale n'est jamais modifiée.
+- Journal `POSTED` : toute modification ou suppression de son en-tête, et toute insertion, modification ou suppression d'une de ses lignes, sont refusées en base. Le passage `DRAFT` → `POSTED` reste autorisé (fonction `forbid_posted_journal_change()`).
+- Un journal déjà `POSTED` ne peut pas être validé une seconde fois (`REF-INVALID`).
+
+### Référentiel
+
+Un compte qui a des écritures validées ne peut plus changer de type ni de nature de reporting au rechargement (voir « Chargement du référentiel », RG-07).
+
+### Routes API
+
+Routes vérifiées dans `app/modules/ledger/api.py`. Erreurs au format habituel (`{"errors": [...]}`).
+
+| Méthode | Route | Description | Statut de succès |
+|---|---|---|---|
+| POST | `/legal-entities/{code}/journals/{number}/post` | Valide le journal ; `?dry_run=true` pour une validation à blanc. Renvoie les pièces créées ou prévues. Refus : 422 avec toutes les violations | 200 |
+| GET | `/legal-entities/{code}/vouchers/{voucher}` | Lit une pièce et ses lignes (montants transaction et comptables, taux, combinaison). Absente : `REF-NOT-FOUND` (404) | 200 |
+| GET | `/legal-entities/{code}/general-journal-entries` | Liste les pièces ; filtres `from_date`, `to_date`, `journal_name`, `transaction_type`, `account` | 200 |
+
+### Règles appliquées
+
+RG-01, RG-02, RG-03, RG-04, RG-05, RG-06, RG-07, RG-08, RG-10, RG-12, RG-17, RG-18, RG-20, RG-21 (cadrage §5). Limites connues et points reportés (contre-passation, verrouillage des périodes et des taux, garde-fou en base contre le passage `DRAFT` → `POSTED` en SQL brut) : voir la fiche T-010, section « Suites issues de la revue ».
+
 ## Règles appliquées
 
 - **RG-16** : une nature en-tête n'est jamais imputable.
@@ -502,25 +585,29 @@ Les comptes et plans sont identifiés par leur code métier ; les natures par le
 | POST | `/legal-entities/{code}/journals/{number}/lines` | Ajoute une ligne contrôlée à la saisie | 201 |
 | PATCH | `/legal-entities/{code}/journals/{number}/lines/{line}` | Modifie une ligne (contrôles rejoués) | 200 |
 | DELETE | `/legal-entities/{code}/journals/{number}/lines/{line}` | Supprime une ligne d'un brouillon | 204 |
+| POST | `/legal-entities/{code}/journals/{number}/post` | Valide le journal (`?dry_run=true` : validation à blanc). Détail : « Validation des journaux » | 200 |
+| GET | `/legal-entities/{code}/vouchers/{voucher}` | Lit une pièce validée et ses lignes | 200 |
+| GET | `/legal-entities/{code}/general-journal-entries` | Liste les pièces (filtres `from_date`, `to_date`, `journal_name`, `transaction_type`, `account`) | 200 |
 
 Notes :
 
-- Un compte mouvementé ne peut pas encore être protégé contre un rechargement qui changerait son type ou sa nature : traité avec T-010.
+- Un compte mouvementé est protégé contre un rechargement qui changerait son type ou sa nature (T-010, voir « Validation des journaux »).
 - Erreurs de référence : dans le corps, un plan ou un calendrier inconnu renvoie `REF-UNKNOWN` (422) ; l'entité absente de l'URL renvoie `REF-NOT-FOUND` (404).
 
 ## Hors périmètre à ce stade
 
-- Origine des écritures autres que la saisie manuelle du journal général (auxiliaires) : contrôle RG-04 selon l'origine, entité active à la validation (T-010).
+- Origine des écritures autres que la saisie manuelle du journal général (auxiliaires) : contrôle RG-04 selon l'origine. L'entité active est contrôlée à la validation (T-010).
 - Désactivation ou suppression de combinaisons : non prévues, les combinaisons sont immuables.
 - Modification de la règle d'axe elle-même (`rule`) par l'API ; création de dimension. Valeurs par défaut et caractère modifiable : voir ci-dessus.
 - Valeurs par défaut par entité ou par utilisateur, et valeurs issues des auxiliaires (client, mission) : lots ultérieurs (ADR-004).
 - Traçabilité des changements de paramétrage (défauts, modifiabilité).
 - Suppression de comptes ou de natures ; modification de la nature, du type ou des indicateurs de contrôle par l'API.
 - Ledgers et calendriers de démonstration (T-012).
-- Contrôle des écritures et immuabilité des comptes mouvementés (T-010).
+- Contrôle des écritures et immuabilité des comptes mouvementés : fait en T-010 (voir « Validation des journaux »).
 
 ## Historique
 
+- T-010 (19/12/2026) : validation des journaux en écritures définitives (`general_journal_entry`, `general_journal_account_entry`, migration 0011), numéros de document par séquence continue ou non (`is_continuous`), contrôles collectés avant écriture, validation à blanc, immuabilité en base, garde du référentiel sur les comptes mouvementés, 3 routes. Structurante : en revue, en attente de validation (ADR-005 à valider).
 - T-009 (19/12/2026) : saisie du journal général en brouillon (`journal_header`, `journal_line`, migration 0010), numéro de journal à la création, contrôles de ligne groupés à la saisie, récapitulatif par pièce, 7 routes. Terminée.
 - T-008 (19/12/2026) : séquences de numérotation par entité (`number_sequence`), noms de journaux (`journal_name`, type `GENERAL`), séquence de journal du ledger, clés composites « même entité » (RG-09), attribution sous verrou sans trou (RG-08), migration 0009, 9 routes. Terminée.
 - T-013 (18/12/2026) : valeur par défaut et caractère modifiable par règle d'axe (`default_value_id`, `is_editable`, migration 0008), route PATCH des règles, ordre de détermination revu, nature de reporting modifiable dans son regroupement, blocage de désactivation d'un défaut. Structurante : en revue, en attente de validation (ADR-004 à valider).

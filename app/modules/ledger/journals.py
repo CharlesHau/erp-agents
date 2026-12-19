@@ -181,10 +181,11 @@ def _check_decimal(value, field: str, decimals: int, errs: list) -> bool:
     return True
 
 
-def _check_line(
+def collect_line_errors(
     session: Session, entity: LegalEntity, header: JournalHeader, v: _LineValues
-) -> tuple[MainAccount | None, Currency | None, object | None]:
-    """Applique tous les contrôles ; lève toutes les violations ensemble (RG-10)."""
+) -> tuple[list[BusinessRuleViolation], MainAccount | None, Currency | None]:
+    """Applique tous les contrôles de ligne sans rien écrire et renvoie les violations
+    (RG-10). Réutilisé à la saisie (T-009) et à la validation du journal (T-010)."""
     errs: list[BusinessRuleViolation] = []
 
     ledger = session.scalar(select(Ledger).where(Ledger.legal_entity_id == entity.id))
@@ -250,12 +251,25 @@ def _check_line(
             errs.append(_v("REF-INVALID", "quantity : la quantité doit être positive ou nulle.",
                            "quantity"))
 
+    return errs, account, currency
+
+
+def _check_line(
+    session: Session, entity: LegalEntity, header: JournalHeader, v: _LineValues
+) -> tuple[MainAccount | None, Currency | None, object | None]:
+    """Contrôles de `collect_line_errors`, puis création de la combinaison si tout est valide ;
+    lève toutes les violations ensemble (RG-10)."""
+    errs, account, currency = collect_line_errors(session, entity, header, v)
     combination = None
     if not errs:
         combination = combos.resolve_combination(
             session, entity.code, v.account, v.dimensions, persist=True).combination
     _raise(errs)
     return account, currency, combination
+
+
+def raise_violations(violations: list[BusinessRuleViolation]) -> None:
+    _raise(violations)
 
 
 def _clean_values(raw: dict, errs: list[BusinessRuleViolation]) -> _LineValues:
