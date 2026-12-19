@@ -8,6 +8,7 @@ from app.core.errors import BusinessRuleViolation
 from app.modules.ledger import dimensions as combos
 from app.modules.ledger import journals
 from app.modules.ledger import posting
+from app.modules.ledger import reversals
 from app.modules.ledger import services
 from app.modules.ledger.schemas import (
     CombinationValueOut,
@@ -38,6 +39,12 @@ from app.modules.ledger.schemas import (
     PeriodOut,
     PostedLineOut,
     PostingOut,
+    ReversalRefusalOut,
+    ReverseIn,
+    ScheduledReversalOut,
+    ScheduledRunIn,
+    ScheduledRunOut,
+    ViolationOut,
     VoucherOut,
     NumberSequenceOut,
     NumberSequencePatch,
@@ -703,6 +710,7 @@ def _voucher_out(e) -> VoucherOut:
         period=PeriodOut(fiscal_year=e.fiscal_year, number=e.period_number),
         journal_name=e.journal_name, journal_number=e.journal_number,
         transaction_type=e.transaction_type, posted_at=e.posted_at,
+        reversed_by=e.reversed_by, reverses=e.reverses,
         lines=[
             PostedLineOut(
                 line_number=ln.line_number, account=ln.account, display_value=ln.display_value,
@@ -744,3 +752,51 @@ def list_general_journal_entries(
 ):
     return [_voucher_out(e) for e in posting.list_entries(
         session, code, from_date, to_date, journal_name, transaction_type, account)]
+
+
+# --- Contre-passation et extourne à date (T-011) -----------------------------
+
+@router.post(
+    "/legal-entities/{code}/vouchers/{voucher}/reverse", response_model=VoucherOut,
+    tags=["vouchers"],
+)
+def reverse_voucher(
+    code: str, voucher: str, body: ReverseIn | None = None, dry_run: bool = False,
+    session: Session = Depends(get_session),
+):
+    body = body or ReverseIn()
+    return _voucher_out(reversals.reverse_entry(
+        session, code, voucher, accounting_date=body.accounting_date,
+        journal_name=body.journal_name, text=body.text, dry_run=dry_run))
+
+
+def _scheduled_out(s) -> ScheduledReversalOut:
+    return ScheduledReversalOut(
+        voucher=s.voucher, accounting_date=s.accounting_date, reversal_date=s.reversal_date,
+        journal_name=s.journal_name)
+
+
+@router.get(
+    "/legal-entities/{code}/scheduled-reversals", response_model=list[ScheduledReversalOut],
+    tags=["vouchers"],
+)
+def list_scheduled_reversals(code: str, up_to: date, session: Session = Depends(get_session)):
+    return [_scheduled_out(s) for s in reversals.list_scheduled_reversals(session, code, up_to)]
+
+
+@router.post(
+    "/legal-entities/{code}/scheduled-reversals/run", response_model=ScheduledRunOut,
+    tags=["vouchers"],
+)
+def run_scheduled_reversals(
+    code: str, body: ScheduledRunIn, dry_run: bool = False,
+    session: Session = Depends(get_session),
+):
+    r = reversals.run_scheduled_reversals(session, code, body.up_to, dry_run=dry_run)
+    return ScheduledRunOut(
+        up_to=r.up_to, dry_run=r.dry_run, created=[_voucher_out(e) for e in r.created],
+        pending=[_scheduled_out(s) for s in r.pending],
+        refused=[ReversalRefusalOut(
+            voucher=x.voucher, reversal_date=x.reversal_date,
+            violations=[ViolationOut(code=v.code, message=v.message, field=v.field)
+                        for v in x.violations]) for x in r.refused])

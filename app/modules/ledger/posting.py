@@ -67,6 +67,8 @@ class PostedEntry:
     posted_at: datetime | None
     lines: list[PostedLine]
     period: FiscalPeriod | None = field(default=None, repr=False)
+    reversed_by: str | None = None  # numéro de la contre-passation de cette pièce (T-011)
+    reverses: str | None = None  # numéro de la pièce d'origine, si c'est une contre-passation
 
 
 @dataclass
@@ -196,6 +198,13 @@ def _prepare(
                 "RG-21", f"{label}une pièce porte une seule date comptable "
                 f"(dates trouvées : {', '.join(d.isoformat() for d in dates)}).",
                 "accounting_date"))
+        # RG-22 : aucune date d'extourne, ou la même sur toutes les lignes de la pièce.
+        reversal_dates = {ln.reversal_date for ln in glines}
+        if len(reversal_dates) > 1:
+            shown = sorted(d.isoformat() if d else "(vide)" for d in reversal_dates)
+            violations.append(_v(
+                "RG-22", f"{label}les lignes d'une pièce portent toutes la même date d'extourne "
+                f"ou aucune (valeurs trouvées : {', '.join(shown)}).", "reversal_date"))
         # RG-03 / RG-12.
         period = None
         for d in dates:
@@ -320,9 +329,7 @@ def _write(
         # Savepoint : en cas de collision de numéro, toute l'écriture de phase 2 est annulée.
         with session.begin_nested():
             for entry in prepared:
-                current = entry.voucher = (
-                    allocate_number(session, seq.id) if seq.is_continuous
-                    else allocate_number_detached(session, seq.id))
+                current = entry.voucher = allocate_voucher_number(session, seq)
                 entry.posted_at = now
                 _insert_entry(session, entity, header, entry, now)
             header.status = POSTED
@@ -338,15 +345,22 @@ def _write(
     return PostingResult(header.journal_number, header.status, False, prepared)
 
 
+def allocate_voucher_number(session: Session, seq) -> str:
+    """Numéro de document : séquence continue (dans la transaction) ou non (session séparée)."""
+    return (allocate_number(session, seq.id) if seq.is_continuous
+            else allocate_number_detached(session, seq.id))
+
+
 def _insert_entry(
     session: Session, entity: LegalEntity, header: JournalHeader, entry: PostedEntry,
-    now: datetime,
-) -> None:
+    now: datetime, reversed_entry_id=None,
+) -> GeneralJournalEntry:
     row = GeneralJournalEntry(
         legal_entity_id=entity.id, voucher=entry.voucher,
         accounting_date=entry.accounting_date, fiscal_period_id=entry.period.id,
         journal_header_id=header.id, journal_name_id=header.journal_name_id,
-        transaction_type=entry.transaction_type, posted_at=now)
+        transaction_type=entry.transaction_type, posted_at=now,
+        reversed_entry_id=reversed_entry_id)
     session.add(row)
     session.flush()
     for ln in entry.lines:
@@ -361,11 +375,22 @@ def _insert_entry(
             proj_id=src.proj_id, worker=src.worker, quantity=src.quantity,
             reversal_date=src.reversal_date))
     session.flush()
+    return row
 
 
 # --- Lecture ----------------------------------------------------------------
 
-def _entry_view(entry: GeneralJournalEntry) -> PostedEntry:
+def _reversed_by_map(session: Session, entries: list[GeneralJournalEntry]) -> dict:
+    ids = [e.id for e in entries]
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(GeneralJournalEntry.reversed_entry_id, GeneralJournalEntry.voucher)
+        .where(GeneralJournalEntry.reversed_entry_id.in_(ids)))
+    return {rid: voucher for rid, voucher in rows}
+
+
+def _entry_view(entry: GeneralJournalEntry, reversed_by: str | None = None) -> PostedEntry:
     acc_decimals = entry.legal_entity.accounting_currency.decimals
     return PostedEntry(
         voucher=entry.voucher, provisional=False, voucher_group=None,
@@ -373,6 +398,8 @@ def _entry_view(entry: GeneralJournalEntry) -> PostedEntry:
         period_number=entry.fiscal_period.number, journal_name=entry.journal_name.code,
         journal_number=entry.journal_header.journal_number,
         transaction_type=entry.transaction_type, posted_at=entry.posted_at,
+        reversed_by=reversed_by,
+        reverses=None if entry.reversed_entry is None else entry.reversed_entry.voucher,
         lines=[
             PostedLine(
                 line_number=ln.line_number, account=ln.main_account.account_number,
@@ -394,7 +421,7 @@ def read_voucher(session: Session, entity_code: str, voucher: str) -> PostedEntr
         raise BusinessRuleViolation(
             "REF-NOT-FOUND", f"Pièce {voucher} introuvable pour l'entité {entity.code}.",
             "voucher", status_code=404)
-    return _entry_view(entry)
+    return _entry_view(entry, _reversed_by_map(session, [entry]).get(entry.id))
 
 
 def list_entries(
@@ -421,7 +448,9 @@ def list_entries(
             .join(MainAccount, MainAccount.id == GeneralJournalAccountEntry.main_account_id)
             .where(MainAccount.account_number == account.strip())))
     stmt = stmt.order_by(GeneralJournalEntry.accounting_date, GeneralJournalEntry.voucher)
-    return [_entry_view(e) for e in session.scalars(stmt)]
+    found = list(session.scalars(stmt))
+    rev = _reversed_by_map(session, found)
+    return [_entry_view(e, rev.get(e.id)) for e in found]
 
 
 def count_entries(session: Session, entity_code: str) -> int:
