@@ -47,10 +47,10 @@ export const NAV_MODULES: NavModuleDef[] = [
     key: "gl-saisie",
     label: "Grand livre — Saisie",
     items: [
-      { key: "journaux", label: "Journaux généraux", path: "/gl/journaux", todo: "T-017" },
-      { key: "pieces", label: "Pièces validées", path: "/gl/pieces", todo: "T-017" },
-      { key: "ecritures", label: "Écritures", path: "/gl/ecritures", todo: "T-017" },
-      { key: "extournes", label: "Extournes planifiées", path: "/gl/extournes", todo: "T-017" },
+      { key: "journaux", label: "Journaux généraux", path: "/gl/journaux" },
+      { key: "pieces", label: "Pièces validées", path: "/gl/pieces" },
+      { key: "ecritures", label: "Écritures", path: "/gl/ecritures" },
+      { key: "extournes", label: "Extournes planifiées", path: "/gl/extournes" },
     ],
   },
 ];
