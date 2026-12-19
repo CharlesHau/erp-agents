@@ -87,11 +87,9 @@ export function ExchangeRateListPage() {
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
   const type = params.get("type") ?? "";
-  const ready = from !== "" && to !== "";
   const query = useQuery({
     queryKey: ["exchange-rates", from, to],
-    queryFn: () => foundationApi.listExchangeRates(from, to),
-    enabled: ready,
+    queryFn: () => foundationApi.listExchangeRates(from || undefined, to || undefined),
   });
 
   const setParam = (key: string, value: string) => {
@@ -108,23 +106,20 @@ export function ExchangeRateListPage() {
     <ListPage
       title="Taux de change"
       columns={columns}
-      rows={ready ? rows : undefined}
-      loading={ready && query.isLoading}
+      rows={rows}
+      loading={query.isLoading}
       error={query.error}
       getRowId={(r) => `${r.from_currency}|${r.to_currency}|${r.rate_type}|${r.valid_from}`}
       onNew={() => navigate(`/socle/taux-de-change/nouveau?from=${from}&to=${to}`)}
-      onRefresh={ready ? () => void query.refetch() : undefined}
-      emptyText="Aucun taux pour cette paire de devises."
-      notice={
-        ready ? undefined : <Text>Choisissez une devise d'origine et une devise de destination pour afficher les taux.</Text>
-      }
+      onRefresh={() => void query.refetch()}
+      emptyText="Aucun taux pour ce filtre."
       filters={
         <>
           <Field label="Devise de">
-            <CurrencySelect value={from} onChange={(v) => setParam("from", v)} ariaLabel="Devise de" />
+            <CurrencySelect value={from} onChange={(v) => setParam("from", v)} ariaLabel="Devise de" placeholder="Toutes" />
           </Field>
           <Field label="Devise vers">
-            <CurrencySelect value={to} onChange={(v) => setParam("to", v)} ariaLabel="Devise vers" />
+            <CurrencySelect value={to} onChange={(v) => setParam("to", v)} ariaLabel="Devise vers" placeholder="Toutes" />
           </Field>
           <Field label="Type">
             <Select aria-label="Type de taux" value={type} onChange={(_, d) => setParam("type", d.value)}>

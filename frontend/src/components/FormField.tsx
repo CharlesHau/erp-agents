@@ -1,4 +1,4 @@
-import { Field, Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Field, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import type { ReactElement, ReactNode } from "react";
 import { fieldErrorMessage } from "../api/errors";
 import { formatCell, type CellValue, type ColumnType } from "../lib/format";
@@ -40,7 +40,7 @@ export function FormField({ label, name, error, readOnly, value, type, decimals,
       validationMessage={message}
     >
       {readOnly ? (
-        <Text className={`${styles.readonly} ${right ? styles.right : ""} ${type === "code" ? styles.mono : ""}`}>
+        <Text className={mergeClasses(styles.readonly, right && styles.right, type === "code" && styles.mono)}>
           {formatCell(value, type, { decimals }) || "—"}
         </Text>
       ) : (

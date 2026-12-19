@@ -26,11 +26,14 @@ describe("taux de change (critère 5)", () => {
     expect(screen.getByText("01/08/2026")).toBeInTheDocument();
   });
 
-  it("invite à choisir une paire tant que le filtre est incomplet", async () => {
+  it("liste tous les taux sans filtre (critère 5)", async () => {
     const api = installMockApi({ ...baseRoutes(), "GET /exchange-rates": { body: RATES } });
     renderApp("/socle/taux-de-change");
-    expect(await screen.findByText(/Choisissez une devise d'origine/)).toBeInTheDocument();
-    expect(api.callsTo("GET", "/exchange-rates")).toHaveLength(0);
+    expect(await screen.findByText("01/07/2026")).toBeInTheDocument();
+    expect(screen.getByText("01/08/2026")).toBeInTheDocument();
+    const call = api.callsTo("GET", "/exchange-rates")[0];
+    expect(call?.query.has("from_currency")).toBe(false);
+    expect(call?.query.has("to_currency")).toBe(false);
   });
 
   it("crée un taux", async () => {

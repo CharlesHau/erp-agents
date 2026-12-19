@@ -2325,9 +2325,9 @@ export interface operations {
     };
     list_rates_exchange_rates_get: {
         parameters: {
-            query: {
-                from_currency: string;
-                to_currency: string;
+            query?: {
+                from_currency?: string | null;
+                to_currency?: string | null;
             };
             header?: never;
             path?: never;

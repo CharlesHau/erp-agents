@@ -162,16 +162,31 @@ def create_exchange_rate(
 
 
 def list_exchange_rates(
-    session: Session, from_currency: str, to_currency: str, rate_type: str | None = None
+    session: Session,
+    from_currency: str | None = None,
+    to_currency: str | None = None,
+    rate_type: str | None = None,
 ) -> list[ExchangeRate]:
-    src = _require_currency(session, from_currency, "from_currency")
-    dst = _require_currency(session, to_currency, "to_currency")
-    stmt = select(ExchangeRate).where(
-        ExchangeRate.from_currency_id == src.id, ExchangeRate.to_currency_id == dst.id
-    )
+    """Taux de change ; tous les filtres sont facultatifs (sans filtre : tous les taux)."""
+    stmt = select(ExchangeRate)
+    if from_currency is not None:
+        src = _require_currency(session, from_currency, "from_currency")
+        stmt = stmt.where(ExchangeRate.from_currency_id == src.id)
+    if to_currency is not None:
+        dst = _require_currency(session, to_currency, "to_currency")
+        stmt = stmt.where(ExchangeRate.to_currency_id == dst.id)
     if rate_type is not None:
         stmt = stmt.where(ExchangeRate.rate_type == _normalize_rate_type(rate_type))
-    return list(session.scalars(stmt.order_by(ExchangeRate.valid_from, ExchangeRate.rate_type)))
+    return list(
+        session.scalars(
+            stmt.order_by(
+                ExchangeRate.from_currency_id,
+                ExchangeRate.to_currency_id,
+                ExchangeRate.valid_from,
+                ExchangeRate.rate_type,
+            )
+        )
+    )
 
 
 def _latest_rate(

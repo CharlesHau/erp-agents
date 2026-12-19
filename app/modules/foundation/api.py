@@ -100,8 +100,8 @@ def lookup_rate(
 
 @router.get("/exchange-rates", response_model=list[ExchangeRateOut], tags=["exchange-rates"])
 def list_rates(
-    from_currency: str,
-    to_currency: str,
+    from_currency: str | None = None,
+    to_currency: str | None = None,
     session: Session = Depends(get_session),
 ):
     return [
