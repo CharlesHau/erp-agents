@@ -26,6 +26,31 @@
 
 Le dépôt est hébergé sur GitHub (https://github.com/CharlesHau/erp-agents) ; l'orchestration se lance depuis Claude, l'orchestrateur suivant `CLAUDE.md`.
 
+## Démarrage rapide
+
+Prérequis : Python 3.12+, PostgreSQL 16 démarré (voir « Développement local » pour créer les bases).
+
+```bash
+pip install -e ".[dev]"
+alembic upgrade head                 # schéma
+python scripts/bootstrap.py --demo   # référentiel complet + données de démonstration
+uvicorn app.main:app --reload        # API sur http://localhost:8000 (docs : /docs)
+```
+
+`bootstrap.py` charge en une transaction : devises, 5 entités, plan de comptes PCG-CABINET, calendrier
+`JUL-JUN`, ledgers, exercices, dimensions et règles d'axes, séquences et journaux. Avec `--demo`, il ajoute des taux de
+change fictifs et des pièces validées de juillet-août 2026 (descriptions `[DEMO] …`) pour FR01, BE01, LU01 et CH01.
+La commande est relançable : la seconde exécution ne crée rien. En cas d'erreur, rien n'est écrit et le code
+de sortie est 1. Sans `--demo`, seul le référentiel est chargé. La démonstration est réservée à une base de démonstration : elle refuse de s'exécuter si FR01, BE01, LU01 ou CH01 contiennent déjà des journaux qui ne sont pas de démonstration.
+
+Trois appels d'exemple :
+
+```bash
+curl http://localhost:8000/health
+curl http://localhost:8000/legal-entities
+curl "http://localhost:8000/legal-entities/FR01/general-journal-entries"
+```
+
 ## Développement local
 
 Prérequis : Python 3.12+, PostgreSQL 16.

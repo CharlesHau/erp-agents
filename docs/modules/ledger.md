@@ -59,7 +59,7 @@ Une violation renvoie `REF-INVALID` (422), sauf mention contraire. Toutes les vi
 
 - **Par l'API** (PATCH) : seuls `name`, `is_active` et `allow_manual_entry` sont modifiables. Tout autre champ (nature, type, indicateurs de contrôle…) est refusé en `REF-INVALID` (422) et rien n'est modifié.
 - **Rechargement du référentiel** : réaligne le libellé, la nature, le type et les indicateurs sur la spec 01, mais **conserve** la saisie manuelle paramétrée dans l'application ; les comptes où elle diffère du référentiel sont listés dans `manual_entry_divergences`.
-- **Par le référentiel** : nature, type, indicateurs de contrôle et libellé sont réalignés sur la spec 01 au rechargement. `is_active` n'est jamais modifié par le rechargement.
+- **Par le référentiel** : nature, type, indicateurs de contrôle et libellé sont réalignés sur la spec 01 au rechargement. Un compte présent en base et absent du CSV est désactivé (jamais supprimé) ; un compte désactivé qui réapparaît dans le CSV reste inactif (voir « Chargement du référentiel et démonstration »).
 - Pas de suppression de compte à ce stade.
 
 ### Ledger (paramètres comptables de l'entité)
@@ -75,16 +75,32 @@ Le ledger relie **une entité** à **un plan de comptes** et à **un calendrier 
 
 Le plan `PCG-CABINET` et ses natures sont chargés depuis `data/referentiel/` (fichiers `dim_nature_reporting.csv` et `main_accounts.csv`), générés par `scripts/extract_referentiel.py`. Ces CSV ne se modifient pas à la main : on modifie la spec 01 puis on relance le script.
 
-- Commande : `python scripts/load_chart_of_accounts.py`. Elle utilise la base définie dans `Settings`.
+- Commande : `python scripts/bootstrap.py` (charge aussi le reste du référentiel, voir « Chargement du référentiel et démonstration »).
 - Le service `load_chart_of_accounts` crée ou met à jour, par code de nature et par numéro de compte, les natures (en-têtes d'abord) puis les comptes. Il applique les **mêmes contrôles** que l'API. Si une seule ligne est en erreur, **rien n'est écrit**.
 - Le chargement est **idempotent** : relancé sans changement du référentiel, il ne crée ni ne modifie rien.
 - Il renvoie, par type d'objet, le nombre de lignes `created`, `updated` et `unchanged`.
 - Un compte qui a des **écritures validées** ne peut pas changer de type ni de nature de reporting au rechargement : `REF-INVALID` préfixé `[compte XXXXXX]`, et rien n'est écrit (ADR-005 décision 10, RG-07).
-- Limite : un compte retiré du CSV n'est pas désactivé à ce stade (T-012).
+- Un compte présent en base et absent du CSV est **désactivé** (`is_active = false`) et listé dans la clé `deactivated` du résultat ; il n'est jamais supprimé et reste lisible avec ses écritures. Un compte désactivé qui réapparaît dans le CSV n'est pas réactivé : il est listé dans `reappeared_inactive`.
+- Garde-fou : un chargement qui désactiverait plus de 10 % des comptes actifs est refusé (`REF-INVALID`), sauf option `allow_mass_deactivation` (`--allow-mass-deactivation` en ligne de commande).
+
+## Chargement du référentiel et démonstration
+
+Une commande charge tout le paramétrage : `python scripts/bootstrap.py`, ou `python scripts/bootstrap.py --demo` pour ajouter les données de démonstration. Options : `--referentiel-dir` (défaut `data/referentiel`) et `--allow-mass-deactivation`. Le fonctionnement est dans `app/bootstrap.py` (`load_referential`, `load_demo`) ; le README décrit le démarrage rapide.
+
+- **Ordre** : devises ; entités ; plan `PCG-CABINET` ; calendrier `JUL-JUN` ; ledgers ; exercices (2024-2025 et 2025-2026 `CLOSED`, 2026-2027 `OPEN`) ; dimensions, valeurs, entités autorisées et règles d'axes ; par entité, séquences (`JRN`, `GEN`, `OD`) et noms de journaux `GEN` et `OD`. Les ledgers sont créés avant les exercices pour que le statut initial s'applique aux périodes.
+- **Idempotence** : chaque objet déjà présent est compté `unchanged`. Une seconde exécution ne crée rien.
+- **Transaction unique** : la commande fait un seul `commit` à la fin. Une erreur (CSV invalide, refus) annule tout ce qui a été écrit ; le code de sortie est 1.
+- **Ledger sur un plan vide** : refusé (`REF-INVALID`).
+- **Démonstration** (`--demo`) :
+  - taux mensuels fictifs EUR vers CHF et EUR vers USD, de juillet 2024 à juin 2027 ;
+  - pour FR01, BE01, LU01 et CH01 (jamais FR02), des journaux validés de juillet et août 2026, créés par les services de saisie et de validation, avec une description préfixée `[DEMO]` : honoraires contre caisse, frais généraux, salaires, écriture d'encours FAE extournée au 1er août 2026 (extourne à date) ; pour CH01, une pièce en EUR convertie en CHF ; pour FR01, la contre-passation des salaires de juillet ;
+  - agence principale : PAR (FR01), BRU (BE01), LUX (LU01), GEN (CH01) ; frais généraux : SIEGE (FR01), agence principale pour les autres ;
+  - rejouable : une entité qui a déjà des journaux `[DEMO]` est laissée telle quelle ;
+  - refus (`REF-INVALID`) si une de ces entités contient un journal sans préfixe `[DEMO]` : la démonstration est réservée à une base de démonstration.
 
 ## Dimensions financières
 
-Les écritures sont analysées selon six dimensions. Le paramétrage (dimensions, valeurs, entités autorisées, règles d'axes) vient du référentiel et est chargé par `scripts/load_financial_dimensions.py`. Ordre de la structure : contenu de `data/referentiel/dimensions.csv` et spec 01 §3.2.
+Les écritures sont analysées selon six dimensions. Le paramétrage (dimensions, valeurs, entités autorisées, règles d'axes) vient du référentiel et est chargé par `scripts/bootstrap.py` (voir « Chargement du référentiel et démonstration »). Ordre de la structure : contenu de `data/referentiel/dimensions.csv` et spec 01 §3.2.
 
 | Ordre | Dimension | Contenu |
 |---|---|---|
@@ -135,7 +151,7 @@ La règle elle-même (`rule`) est **en lecture seule** par l'API : elle est pilo
 
 ### Chargement et rechargement
 
-- Commande : `python scripts/load_financial_dimensions.py`, à lancer **après** le chargement du plan (`load_chart_of_accounts.py`) et la création des entités juridiques. Plan `PCG-CABINET`. Le script affiche le résumé JSON.
+- Commande : `python scripts/bootstrap.py`. Le chargement intervient **après** le plan et les entités juridiques, dans l'ordre décrit dans « Chargement du référentiel et démonstration ». Plan `PCG-CABINET`. La commande affiche le résumé JSON.
 - Idempotent : relancé sans changement, tout est `unchanged`.
 - **Réaligné à chaque chargement** : dimensions, valeurs, attributs, natures, règles d'axes.
 - **Conservé** : les autorisations d'entité, car c'est un paramétrage de l'application. Quand une valeur a des autorisations différentes du CSV, elle est listée dans `entity_authorization_divergences` (format `Dimension/valeur`).
@@ -664,11 +680,12 @@ Notes :
 - Valeurs par défaut par entité ou par utilisateur, et valeurs issues des auxiliaires (client, mission) : lots ultérieurs (ADR-004).
 - Traçabilité des changements de paramétrage (défauts, modifiabilité).
 - Suppression de comptes ou de natures ; modification de la nature, du type ou des indicateurs de contrôle par l'API.
-- Ledgers et calendriers de démonstration (T-012).
+- Reprise des écritures de la simulation (lot ultérieur) ; TVA dans les données de démonstration (lot ultérieur).
 - Contrôle des écritures et immuabilité des comptes mouvementés : fait en T-010 (voir « Validation des journaux »).
 
 ## Historique
 
+- T-012 (19/12/2026) : chargement complet du référentiel en une commande (`app/bootstrap.py`, `scripts/bootstrap.py`), désactivation des comptes retirés avec garde-fou des 10 %, refus d'un ledger sur un plan vide, données de démonstration `[DEMO]` (`--demo`). Terminée (revue du contrôleur comptable : conforme avec réserves, réserves traitées).
 - T-011 (19/12/2026) : contre-passation d'une pièce validée (journal miroir et pièce `REVERSAL`, `reversals.py`), extourne à date idempotente, RG-22 à la validation, 3 routes. 45 tests d'acceptation, suite complète verte. En revue (revue du contrôleur comptable en cours).
 - T-010 (19/12/2026) : validation des journaux en écritures définitives (`general_journal_entry`, `general_journal_account_entry`, migration 0011), numéros de document par séquence continue ou non (`is_continuous`), contrôles collectés avant écriture, validation à blanc, immuabilité en base, garde du référentiel sur les comptes mouvementés, 3 routes. Structurante : en revue, en attente de validation (ADR-005 à valider).
 - T-009 (19/12/2026) : saisie du journal général en brouillon (`journal_header`, `journal_line`, migration 0010), numéro de journal à la création, contrôles de ligne groupés à la saisie, récapitulatif par pièce, 7 routes. Terminée.

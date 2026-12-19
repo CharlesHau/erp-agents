@@ -24,6 +24,9 @@ def _base(make_currency, make_entity, make_calendar, client):
     assert make_calendar().status_code == 201
     assert client.post("/charts-of-accounts",
                        json={"code": "PCG-CABINET", "name": "Plan"}).status_code == 201
+    # Un ledger exige un plan qui contient au moins un compte (T-012).
+    assert client.post("/charts-of-accounts/PCG-CABINET/main-accounts", json={
+        "account_number": "530000", "name": "Caisse", "account_type": "ASSET"}).status_code == 201
 
 
 # --- Critère 6 ------------------------------------------------------------------------
@@ -60,6 +63,8 @@ def test_c06_other_calendar_refused_immutable(
 def test_c06_other_chart_refused_immutable(client, make_currency, make_entity, make_calendar):
     _base(make_currency, make_entity, make_calendar, client)
     client.post("/charts-of-accounts", json={"code": "AUTRE", "name": "x"})
+    client.post("/charts-of-accounts/AUTRE/main-accounts", json={
+        "account_number": "530000", "name": "Caisse", "account_type": "ASSET"})
     assert _put(client, "FR01").status_code == 201
     assert_error(_put(client, "FR01", chart="AUTRE"), 422, "REF-INVALID")
     assert client.get("/legal-entities/FR01/ledger").json()["chart_of_accounts"] == "PCG-CABINET"

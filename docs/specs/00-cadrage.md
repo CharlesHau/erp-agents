@@ -239,7 +239,7 @@ Ces règles sont **non négociables** : chacune doit être couverte par au moins
 
 - **Source de vérité** : `docs/specs/01-plan-de-comptes-et-dimensions.md`.
 - **Extraction** : `python scripts/extract_referentiel.py` génère les CSV de `data/referentiel/` et vérifie la cohérence (168 comptes, natures existantes et non en-tête, comptes collectifs et comptes de produit présents dans le plan, préfixe type de mission = ligne de service, agences rattachées à une entité connue). **Les CSV ne s'éditent pas à la main** : on modifie la spec, puis on relance le script.
-- **Chargement** : `scripts/load_referentiel.py` (tâche T-012) charge ces CSV en base, de façon idempotente.
+- **Chargement** : `python scripts/bootstrap.py` (tâche T-012) charge ces CSV en base en une transaction, de façon idempotente ; `--demo` ajoute les données de démonstration. Les comptes absents du CSV sont désactivés, jamais supprimés (refus au-delà de 10 % sauf `--allow-mass-deactivation`).
 
 | Fichier | Contenu |
 |---|---|

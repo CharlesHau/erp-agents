@@ -427,6 +427,10 @@ def create_ledger(
     if calendar is None:
         violations.append(_unknown(f"Calendrier {calendar_code} inconnu.", "fiscal_calendar"))
     _raise(violations)
+    if count_accounts(session, chart) == 0:
+        raise _invalid(
+            f"Le plan de comptes {chart.code} ne contient aucun compte : le charger avant de "
+            "créer un ledger.", "chart_of_accounts")
 
     def _existing() -> Ledger | None:
         return session.scalar(select(Ledger).where(Ledger.legal_entity_id == entity.id))
@@ -877,11 +881,14 @@ def load_chart_of_accounts(
     coa_code: str,
     coa_name: str,
     referentiel_dir: Path = Path("data/referentiel"),
+    allow_mass_deactivation: bool = False,
 ) -> dict[str, dict[str, int]]:
     """Charge natures et comptes depuis les CSV du référentiel, de façon idempotente.
 
     Les comptes passent par les mêmes contrôles que l'API. Toute erreur interrompt le
     chargement entier (savepoint annulé). Le plan `coa_code` est créé s'il n'existe pas.
+    Garde-fou : un chargement qui désactiverait plus de 10 % des comptes actifs du plan est
+    refusé (REF-INVALID) sauf si `allow_mass_deactivation` est vrai.
     """
     referentiel_dir = Path(referentiel_dir)
     natures_rows = _read_csv(referentiel_dir / "dim_nature_reporting.csv")
@@ -892,6 +899,8 @@ def load_chart_of_accounts(
 
     nat_sum, acc_sum = _Counter(), _Counter()
     manual_divergences: list[str] = []
+    deactivated: list[str] = []
+    reappeared_inactive: list[str] = []
     errors: list[BusinessRuleViolation] = []
     with session.begin_nested():
         chart = _find_chart(session, coa_code)
@@ -1030,6 +1039,9 @@ def load_chart_of_accounts(
                         "des écritures validées (RG-07).",
                         "account_type" if "type" in changed else "reporting_nature"))
                     continue
+            if obj is not None and not obj.is_active:
+                # Compte désactivé qui réapparaît dans le CSV : reste inactif (voulu).
+                reappeared_inactive.append(number)
             if obj is not None:
                 # La saisie manuelle est un paramétrage de l'application (décision du
                 # 18/12/2026) : le référentiel ne fournit que la valeur initiale. Un
@@ -1049,10 +1061,26 @@ def load_chart_of_accounts(
                 _apply(obj, values, acc_sum)
         if errors:
             raise BusinessRuleViolations(errors)
+        # Comptes du plan absents du CSV : désactivés, jamais supprimés (les écritures
+        # validées restent lisibles). Seuls les comptes encore actifs sont signalés.
+        to_deactivate = [n for n, o in accounts.items() if n not in seen and o.is_active]
+        active_total = sum(1 for o in accounts.values() if o.is_active)
+        if not allow_mass_deactivation and len(to_deactivate) * 10 > active_total:
+            raise _invalid(
+                f"Le chargement désactiverait {len(to_deactivate)} comptes sur {active_total} "
+                "comptes actifs (plus de 10 %) : refusé. Vérifier le CSV, ou passer outre "
+                "explicitement (allow_mass_deactivation).", "main_accounts")
+        for number in to_deactivate:
+            accounts[number].is_active = False
+            deactivated.append(number)
         session.flush()
     return {
         "reporting_natures": dict(nat_sum),
         "main_accounts": dict(acc_sum),
+        # Comptes présents en base mais absents du CSV, désactivés par ce chargement.
+        "deactivated": sorted(deactivated),
+        # Comptes inactifs réapparus dans le CSV : non réactivés.
+        "reappeared_inactive": sorted(reappeared_inactive),
         # Comptes dont la saisie manuelle paramétrée diffère du référentiel (conservée).
         "manual_entry_divergences": sorted(manual_divergences),
     }

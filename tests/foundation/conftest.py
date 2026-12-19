@@ -125,6 +125,9 @@ def make_ledger(client):
         if client.get(f"/charts-of-accounts/{chart}").status_code == 404:
             r = client.post("/charts-of-accounts", json={"code": chart, "name": "Plan de test"})
             assert r.status_code == 201, r.text
+            # Un ledger exige un plan qui contient au moins un compte (T-012).
+            r = client.post(f"/charts-of-accounts/{chart}/main-accounts", json={"account_number": "530000", "name": "Caisse", "account_type": "ASSET"})
+            assert r.status_code == 201, r.text
         r = client.put(
             f"/legal-entities/{entity}/ledger",
             json={"chart_of_accounts": chart, "fiscal_calendar": calendar},
