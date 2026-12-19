@@ -117,6 +117,26 @@ def test_list_rates_unknown_currency_422(eur_chf, client):
     assert_error(r, 422, "REF-UNKNOWN")
 
 
+def test_list_rates_without_filter_returns_all(eur_chf, make_rate, client):
+    make_rate("EUR", "CHF", "2026-08-01", "0.94")
+    make_rate("CHF", "EUR", "2026-07-15", "1.07")
+    r = client.get("/exchange-rates")
+    assert r.status_code == 200
+    assert {(x["from_currency"], x["to_currency"], x["valid_from"]) for x in r.json()} == {
+        ("EUR", "CHF", "2026-08-01"),
+        ("CHF", "EUR", "2026-07-15"),
+    }
+
+
+def test_list_rates_single_filter(eur_chf, make_rate, client):
+    make_rate("EUR", "CHF", "2026-08-01", "0.94")
+    make_rate("CHF", "EUR", "2026-07-15", "1.07")
+    r = client.get("/exchange-rates", params={"from_currency": "CHF"})
+    assert [(x["from_currency"], x["to_currency"]) for x in r.json()] == [("CHF", "EUR")]
+    r = client.get("/exchange-rates", params={"to_currency": "CHF"})
+    assert [(x["from_currency"], x["to_currency"]) for x in r.json()] == [("EUR", "CHF")]
+
+
 # --- Critères 7 à 9 + RG-05 : lookup ----------------------------------------
 
 @pytest.fixture

@@ -46,8 +46,6 @@ describe("cadre de l'application (critère 2)", () => {
     const nav = await expandAll(user);
     await user.click(within(nav).getByText("Journaux généraux"));
     expect(await screen.findByText("À venir (T-017)")).toBeInTheDocument();
-    await user.click(within(nav).getByText("Plans de comptes"));
-    expect(await screen.findByText("À venir (T-016)")).toBeInTheDocument();
   });
 
   it("les sous-routes de détail non livrées mènent aussi à « À venir »", async () => {
