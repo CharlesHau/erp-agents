@@ -53,9 +53,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Extourne automatique des écritures d'encours à leur date d'extourne. La relance ne crée aucun doublon ; une période fermée ne bloque que l'extourne concernée, les autres passent.
 - Une pièce ne peut porter qu'une seule date d'extourne : à la validation, ses lignes sont toutes sans date d'extourne ou toutes à la même date (RG-22).
 - La lecture d'une pièce indique la pièce qui la contre-passe, ou la pièce qu'elle contre-passe.
+- Chargement complet du paramétrage en une seule commande (`python scripts/bootstrap.py`) : devises, entités, plan de comptes, calendrier, ledgers, exercices, dimensions, séquences et noms de journaux. La commande peut être relancée sans effet de bord, et en cas d'erreur rien n'est écrit.
+- Jeu de données de démonstration (`python scripts/bootstrap.py --demo`) : taux de change fictifs et pièces validées de juillet et août 2026 pour FR01, BE01, LU01 et CH01, avec une pièce en EUR convertie en CHF, une extourne à date et une contre-passation. Les descriptions sont préfixées `[DEMO]`. La démonstration refuse de s'exécuter sur des entités qui contiennent déjà des journaux réels.
+- Un compte retiré du référentiel est désactivé et non supprimé : il reste consultable avec ses écritures. Un chargement qui désactiverait plus de 10 % des comptes actifs est refusé, sauf option explicite.
+- Un ledger ne peut pas être rattaché à un plan de comptes vide.
 
 ### Modifié
 
 - Les statuts de période ne sont créés qu'avec les paramètres comptables de l'entité, et seulement pour le calendrier de celle-ci. Créer une entité ne crée plus de statut de période : ils apparaissent à la création de ses paramètres comptables, avec la période en attente.
 - Une entité sans paramètres comptables ne peut rien comptabiliser (RG-03).
 - Une requête de règle d'axe avec un compte, un plan ou une dimension inconnus dans l'adresse renvoie « introuvable » (404).
+- Le chargement du référentiel passe par `scripts/bootstrap.py` : les anciens scripts `load_chart_of_accounts.py` et `load_financial_dimensions.py` sont supprimés.
