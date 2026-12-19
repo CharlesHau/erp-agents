@@ -39,6 +39,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Séquences de numérotation par entité : préfixe, nombre de chiffres, prochain numéro ; numéros attribués sans trou, seulement quand l'opération est validée.
 - Noms de journaux par entité (journal général), rattachés à une séquence de pièces.
 - Séquence des numéros de journal paramétrable dans les paramètres comptables de l'entité.
+- Saisie du journal général en brouillon : création d'un journal numéroté automatiquement (par exemple `J-000001`), puis ajout, modification et suppression de ses lignes tant qu'il n'est pas validé.
+- Contrôle de chaque ligne dès la saisie : combinaison de dimensions, refus d'un compte à saisie manuelle bloquée, débit ou crédit strictement positif, nombre de décimales de la devise, date d'extourne exigée pour les comptes d'encours. Toutes les erreurs d'une ligne sont renvoyées d'un coup.
+- Récapitulatif débit / crédit / écart par pièce et par devise, à titre indicatif (l'équilibre est contrôlé à la validation).
 
 ### Modifié
 

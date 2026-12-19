@@ -1,13 +1,18 @@
 import uuid
+from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     SmallInteger,
     String,
     Text,
@@ -18,8 +23,9 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
+from app.core.money import Amount
 from app.core.models import TimestampMixin, UUIDPrimaryKeyMixin
-from app.modules.foundation.models import FiscalCalendar, LegalEntity
+from app.modules.foundation.models import Currency, FiscalCalendar, LegalEntity
 
 
 def _bool(default: bool) -> Mapped[bool]:
@@ -218,6 +224,8 @@ class JournalName(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "journal_name"
     __table_args__ = (
         UniqueConstraint("legal_entity_id", "code", name="uq_journal_name_entity_code"),
+        # Cible des FK composites (journal_header) : meme entite garantie en base (RG-09).
+        UniqueConstraint("id", "legal_entity_id", name="uq_journal_name_id_entity"),
         CheckConstraint("journal_type IN ('GENERAL')", name="journal_type_values"),
         ForeignKeyConstraint(
             ["voucher_sequence_id", "legal_entity_id"],
@@ -385,6 +393,8 @@ class DimensionCombination(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "main_account_id", "display_value",
             name="uq_dimension_combination_account_display_value",
         ),
+        # Cible de la FK composite de journal_line : combinaison portant sur le meme compte.
+        UniqueConstraint("id", "main_account_id", name="uq_dimension_combination_id_account"),
         # 7 segments (compte + 6 dimensions), axe absent = segment vide.
         CheckConstraint(
             "display_value ~ '^[0-9]{6}(-[A-Z0-9_]*){6}$'",
@@ -430,3 +440,99 @@ class DimensionCombinationValue(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     combination: Mapped[DimensionCombination] = relationship(back_populates="values")
     dimension: Mapped[FinancialDimension] = relationship()
     dimension_value: Mapped[DimensionValue] = relationship()
+
+
+class JournalHeader(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """En-tete de journal en saisie (brouillon) ; POSTED reserve a T-010."""
+
+    __tablename__ = "journal_header"
+    __table_args__ = (
+        UniqueConstraint("legal_entity_id", "journal_number", name="uq_journal_header_entity_number"),
+        CheckConstraint("status IN ('DRAFT', 'POSTED')", name="status_values"),
+        CheckConstraint("(status = 'POSTED') = (posted_at IS NOT NULL)", name="posted_at_iff_posted"),
+        ForeignKeyConstraint(
+            ["journal_name_id", "legal_entity_id"],
+            ["journal_name.id", "journal_name.legal_entity_id"],
+            name="fk_journal_header_journal_name_entity",
+        ),
+    )
+
+    legal_entity_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("legal_entity.id"), nullable=False, index=True
+    )
+    journal_name_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    journal_number: Mapped[str] = mapped_column(String(30), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="DRAFT", server_default=text("'DRAFT'")
+    )
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    legal_entity: Mapped[LegalEntity] = relationship()
+    journal_name: Mapped[JournalName] = relationship(
+        primaryjoin="JournalHeader.journal_name_id == JournalName.id",
+        foreign_keys=[journal_name_id],
+    )
+    lines: Mapped[list["JournalLine"]] = relationship(
+        back_populates="header", order_by="JournalLine.line_number"
+    )
+
+
+class JournalLine(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "journal_line"
+    __table_args__ = (
+        UniqueConstraint("header_id", "line_number", name="uq_journal_line_header_line"),
+        CheckConstraint("line_number >= 1", name="line_number_positive"),
+        # RG-02 : soit un debit, soit un credit, strictement positif.
+        CheckConstraint(
+            "(debit IS NOT NULL AND debit > 0 AND credit IS NULL) "
+            "OR (credit IS NOT NULL AND credit > 0 AND debit IS NULL)",
+            name="debit_xor_credit_positive",
+        ),
+        CheckConstraint("quantity IS NULL OR quantity >= 0", name="quantity_non_negative"),
+        CheckConstraint(
+            "reversal_date IS NULL OR reversal_date > accounting_date",
+            name="reversal_after_accounting",
+        ),
+        # La combinaison porte sur le meme compte que la ligne.
+        ForeignKeyConstraint(
+            ["dimension_combination_id", "main_account_id"],
+            ["dimension_combination.id", "dimension_combination.main_account_id"],
+            name="fk_journal_line_combination_account",
+        ),
+        Index("ix_journal_line_accounting_date", "accounting_date"),
+    )
+
+    header_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("journal_header.id"), nullable=False, index=True
+    )
+    line_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    accounting_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # Regroupement provisoire ; le numero de piece definitif est attribue a la validation (T-010).
+    voucher_group: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    main_account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("main_account.id"), nullable=False, index=True
+    )
+    dimension_combination_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    transaction_currency_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("currency.id"), nullable=False, index=True
+    )
+    debit: Mapped[Decimal | None] = mapped_column(Amount, nullable=True)
+    credit: Mapped[Decimal | None] = mapped_column(Amount, nullable=True)
+    reversal_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    proj_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    worker: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(Amount, nullable=True)
+
+    header: Mapped[JournalHeader] = relationship(back_populates="lines")
+    main_account: Mapped[MainAccount] = relationship(foreign_keys=[main_account_id])
+    combination: Mapped[DimensionCombination] = relationship(
+        primaryjoin="JournalLine.dimension_combination_id == DimensionCombination.id",
+        foreign_keys=[dimension_combination_id],
+    )
+    transaction_currency: Mapped[Currency] = relationship()

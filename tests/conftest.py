@@ -135,3 +135,26 @@ def fr01_gen_journal(client, ledgers_ready):
                           "journal_type": "GENERAL", "voucher_sequence": "VCH-GEN"})
     assert r.status_code == 201, r.text
     return r.json()
+
+
+@pytest.fixture
+def fr01_draft_balanced(client, fr01_gen_journal):
+    """`fr01_gen_journal` + brouillon J-000001 (journal GEN, FR01) avec une pièce P1 équilibrée
+    le 15/07/2026 : 706100 crédit 1 000,00 EUR (PAR / CO_TEN) et 530000 débit 1 000,00 EUR
+    (PAR / ENC_CLI). Retourne {"number": ..., "lines": [ligne 1, ligne 2]}. Réutilisable par T-010."""
+    r = client.post("/legal-entities/FR01/journals",
+                    json={"journal_name": "GEN", "description": "Brouillon équilibré"})
+    assert r.status_code == 201, r.text
+    number = r.json()["journal_number"]
+    base = {"accounting_date": "2026-07-15", "voucher_group": "P1", "currency": "EUR"}
+    lines = []
+    for body in (
+        {"account": "706100", "credit": "1000.00",
+         "dimensions": {"Agence": "PAR", "TypeMission": "CO_TEN"}},
+        {"account": "530000", "debit": "1000.00",
+         "dimensions": {"Agence": "PAR", "NatureFlux": "ENC_CLI"}},
+    ):
+        r = client.post(f"/legal-entities/FR01/journals/{number}/lines", json={**base, **body})
+        assert r.status_code == 201, r.text
+        lines.append(r.json())
+    return {"number": number, "lines": lines}
