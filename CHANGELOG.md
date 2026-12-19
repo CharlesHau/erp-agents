@@ -49,6 +49,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Validation à blanc : affiche les pièces qui seraient créées, avec leur numéro prévisionnel, sans rien enregistrer ni consommer de numéro.
 - Écritures validées non modifiables en base, y compris le journal validé et ses lignes.
 - Un compte qui a des écritures validées ne peut plus changer de type ni de nature de reporting au rechargement du référentiel.
+- Contre-passation d'une pièce validée : la pièce est corrigée par une pièce inverse liée à l'originale, au même taux de change. Une pièce ne peut être contre-passée qu'une seule fois, et une contre-passation ne peut pas être contre-passée.
+- Extourne automatique des écritures d'encours à leur date d'extourne. La relance ne crée aucun doublon ; une période fermée ne bloque que l'extourne concernée, les autres passent.
+- Une pièce ne peut porter qu'une seule date d'extourne : à la validation, ses lignes sont toutes sans date d'extourne ou toutes à la même date (RG-22).
+- La lecture d'une pièce indique la pièce qui la contre-passe, ou la pièce qu'elle contre-passe.
 
 ### Modifié
 

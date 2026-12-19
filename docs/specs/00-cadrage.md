@@ -209,6 +209,7 @@ Ces règles sont **non négociables** : chacune doit être couverte par au moins
 | RG-19 | La classe 8 et les natures HE sont **exclues de tout état financier** (balance, bilan, compte de résultat). Appliquée au lot L3. | CTL-10 |
 | RG-20 | L'**entité juridique est active** : une entité désactivée ne peut plus rien valider. | |
 | RG-21 | Toutes les lignes d'une **pièce** ont la **même date comptable**, qui est la date du document. | |
+| RG-22 | Dans une pièce, soit **aucune** ligne n'a de date d'extourne, soit **toutes** ont la **même** date d'extourne : l'extourne automatique reste équilibrée. | CTL-05 |
 
 ### 5.2 Structure de compte et dimensions
 

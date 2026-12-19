@@ -355,6 +355,8 @@ class VoucherOut(BaseModel):
     journal_number: str
     transaction_type: str
     posted_at: datetime | None
+    reversed_by: str | None = None
+    reverses: str | None = None
     lines: list[PostedLineOut]
 
 
@@ -363,3 +365,42 @@ class PostingOut(BaseModel):
     status: str
     dry_run: bool
     vouchers: list[VoucherOut]
+
+
+# --- Contre-passation et extourne à date (T-011) ---------------------------
+
+class ReverseIn(BaseModel):
+    accounting_date: date | None = None
+    journal_name: str | None = None
+    text: str | None = None
+
+
+class ScheduledRunIn(BaseModel):
+    up_to: date
+
+
+class ScheduledReversalOut(BaseModel):
+    voucher: str
+    accounting_date: date
+    reversal_date: date
+    journal_name: str
+
+
+class ViolationOut(BaseModel):
+    code: str
+    message: str
+    field: str | None = None
+
+
+class ReversalRefusalOut(BaseModel):
+    voucher: str
+    reversal_date: date
+    violations: list[ViolationOut]
+
+
+class ScheduledRunOut(BaseModel):
+    up_to: date
+    dry_run: bool
+    created: list[VoucherOut]
+    pending: list[ScheduledReversalOut]
+    refused: list[ReversalRefusalOut]

@@ -1,6 +1,6 @@
 # Module Grand livre (`ledger`)
 
-État au 19/12/2026 : T-008 terminée (journaux et numérotation, voir « Journaux et numérotation ») ; T-009 terminée (saisie du journal en brouillon, voir « Saisie du journal général (brouillon) ») ; T-010 en revue (structurante, en attente de validation, voir « Validation des journaux ») ; T-013 en revue (structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
+État au 19/12/2026 : T-008 terminée (journaux et numérotation, voir « Journaux et numérotation ») ; T-009 terminée (saisie du journal en brouillon, voir « Saisie du journal général (brouillon) ») ; T-010 en revue (structurante, en attente de validation, voir « Validation des journaux ») ; T-011 en revue (voir « Contre-passation et extourne ») ; T-013 en revue (structurante, en attente de validation). Dimensions financières : fiche `docs/tasks/T-006.md`. Combinaisons de dimensions : fiche `docs/tasks/T-007.md`. Valeurs par défaut et caractère modifiable : fiche `docs/tasks/T-013.md`, décision `docs/decisions/ADR-004-valeurs-par-defaut-et-modifiabilite-par-compte.md`.
 
 Périmètre général des règles de gestion : `docs/specs/00-cadrage.md` (§5). Contenu du référentiel (plan de comptes, natures, indicateurs de contrôle) : `docs/specs/01-plan-de-comptes-et-dimensions.md`. Conventions d'erreurs : ADR-001. Rattachement de l'entité au plan de comptes et au calendrier : ADR-003. Statut des périodes : `docs/modules/foundation.md`.
 
@@ -527,7 +527,66 @@ Routes vérifiées dans `app/modules/ledger/api.py`. Erreurs au format habituel 
 
 ### Règles appliquées
 
-RG-01, RG-02, RG-03, RG-04, RG-05, RG-06, RG-07, RG-08, RG-10, RG-12, RG-17, RG-18, RG-20, RG-21 (cadrage §5). Limites connues et points reportés (contre-passation, verrouillage des périodes et des taux, garde-fou en base contre le passage `DRAFT` → `POSTED` en SQL brut) : voir la fiche T-010, section « Suites issues de la revue ».
+RG-01, RG-02, RG-03, RG-04, RG-05, RG-06, RG-07, RG-08, RG-10, RG-12, RG-17, RG-18, RG-20, RG-21 (cadrage §5). Limites connues et points reportés (verrouillage des périodes et des taux, garde-fou en base contre le passage `DRAFT` → `POSTED` en SQL brut) : voir la fiche T-010, section « Suites issues de la revue ». La contre-passation et l'extourne sont traitées en T-011 (voir « Contre-passation et extourne »).
+
+## Contre-passation et extourne
+
+Fiche : `docs/tasks/T-011.md`. Code : `app/modules/ledger/reversals.py`.
+
+Une pièce validée n'est **jamais modifiée** (RG-07). Une erreur se corrige par une **contre-passation** (une pièce inverse). Les écritures d'encours se réinversent automatiquement à leur **date d'extourne** (RG-17, CTL-05).
+
+### Contre-passation
+
+- **Lien** : la pièce d'origine reste inchangée. La pièce inverse la référence par `reversed_entry_id`. Une pièce n'est contre-passée qu'**une seule fois**.
+- **Journal miroir** : un journal de contre-passation est créé, numéroté par la séquence de journal du ledger, avec la description « Contre-passation de GEN-000001 ». Ses lignes reprennent compte, combinaison de dimensions, devise, projet, intervenant et quantité de l'origine, avec débit et crédit inversés. Le journal passe à `POSTED`.
+- **Pièce `REVERSAL`** : elle porte `transaction_type` `REVERSAL`. Son numéro de document vient de la séquence du nom de journal de l'origine (ou du nom indiqué), continue ou non comme en validation. Le journal miroir et la pièce sont créés dans une seule transaction : en cas de refus, rien n'est écrit ni numéroté.
+- **Montants** : chaque montant comptable est l'**exact opposé** de celui de l'origine, au **même taux de change**. Il n'y a pas de reconversion : un changement de taux depuis la validation ne modifie rien.
+- **Date** : celle de l'origine par défaut, ou la date fournie. Une date antérieure à celle de l'origine est refusée (`REF-INVALID`).
+- **Contrôles** (toutes les violations sont renvoyées ensemble) : entité active (RG-20) ; journal actif ; période ouverte à la date de contre-passation (RG-03, RG-12) ; séquence active ; pièce d'origine non encore contre-passée (RG-07) ; pièce d'origine qui est elle-même une contre-passation (RG-07, pour revenir à l'état initial, on ressaisit la pièce).
+- **Pas de recontrôle des dimensions ni de la saisie manuelle** : choix délibéré. La contre-passation reproduit à l'identique une écriture déjà validée. Si le paramétrage a changé depuis (par exemple une agence restreinte à BE01 après la validation, ou un compte devenu à saisie bloquée), recontrôler rendrait une écriture devenue « invalide » impossible à corriger. La contre-passation reste donc possible. Seuls ces deux contrôles sont levés : l'entité active, la période ouverte, le journal actif et la séquence restent toujours contrôlés.
+- Les lignes miroirs ne portent pas de date d'extourne : une contre-passation n'est jamais extournée.
+- **Validation à blanc** (`?dry_run=true`) : contrôles et pièce prévue (numéro prévisionnel), rien d'écrit, aucun numéro consommé.
+- **Hors périmètre** : contre-passation partielle d'une pièce, contre-passation d'un journal entier en une fois, planification automatique des extournes (le service et la route suffisent).
+
+### Extourne à date
+
+- **Sélection** : pièces validées de l'entité dont une ligne porte une date d'extourne, non encore contre-passées, et qui ne sont pas elles-mêmes des contre-passations.
+- **Action** : chaque pièce due est contre-passée à sa date d'extourne (la pièce miroir est datée de cette date).
+- **Idempotence** : une pièce extournée ne l'est plus. Une seconde exécution ne crée rien ; la relance est sans doublon.
+- **Indépendance** : chaque extourne a son propre savepoint. Une période fermée (par exemple août en `ON_HOLD`) ne bloque que l'extourne concernée, qui est signalée en refus. Les autres passent. Une fois la période ouverte, une nouvelle exécution la traite.
+- **Résultat** de l'exécution pour une date limite `up_to` :
+  - `created` : pièces extournées (ou prévues, en `dry_run`) ;
+  - `pending` : extournes dues après `up_to`, non traitées ;
+  - `refused` : pièces refusées, avec leurs violations (code, message, champ).
+- **Lecture** : `GET .../scheduled-reversals?up_to=` liste les extournes dues à cette date et non encore passées.
+- **Validation à blanc** (`?dry_run=true`) : rien n'est écrit et aucun numéro n'est consommé.
+
+### RG-22 : une date d'extourne par pièce
+
+Dans une même pièce, soit **aucune** ligne n'a de date d'extourne, soit **toutes** ont **la même**. Contrôlé à la validation (`post_journal`, après RG-21) : une pièce mêlant deux dates serait extournée de façon déséquilibrée. En pratique, une pièce d'encours ne contient que des comptes d'encours (418200 / 706300, 706400 / 487000).
+
+### Exemple
+
+Pièce `GEN-000001` validée (706100 : −1 000,00 ; 530000 : +1 000,00), contre-passée le même jour :
+
+| Pièce | Ligne | Compte | Montant transaction | Montant comptable | Type |
+|---|---|---|---|---|---|
+| `GEN-000001` (origine) | 1 | 706100 | −1000.00 | −1000.00 | `GENERAL` |
+| `GEN-000001` (origine) | 2 | 530000 | +1000.00 | +1000.00 | `GENERAL` |
+| `GEN-000002` (contre-passation) | 1 | 706100 | +1000.00 | +1000.00 | `REVERSAL` |
+| `GEN-000002` (contre-passation) | 2 | 530000 | −1000.00 | −1000.00 | `REVERSAL` |
+
+La somme par compte des deux pièces est nulle. `GET .../vouchers/GEN-000001` indique `reversed_by: GEN-000002` ; `GET .../vouchers/GEN-000002` indique `reverses: GEN-000001`. Les deux pièces restent immuables.
+
+### Routes API
+
+Routes vérifiées dans `app/modules/ledger/api.py`.
+
+| Méthode | Route | Description | Statut de succès |
+|---|---|---|---|
+| POST | `/legal-entities/{code}/vouchers/{voucher}/reverse` | Contre-passe une pièce (`accounting_date`, `journal_name`, `text` facultatifs ; `?dry_run=true`). Renvoie la pièce créée ou prévue | 200 |
+| GET | `/legal-entities/{code}/scheduled-reversals?up_to=` | Extournes dues à la date et non encore passées | 200 |
+| POST | `/legal-entities/{code}/scheduled-reversals/run` | Extourne les pièces dues ; corps `{"up_to": "2026-08-01"}` ; `?dry_run=true`. Renvoie `created`, `pending`, `refused` | 200 |
 
 ## Règles appliquées
 
@@ -588,6 +647,9 @@ Les comptes et plans sont identifiés par leur code métier ; les natures par le
 | POST | `/legal-entities/{code}/journals/{number}/post` | Valide le journal (`?dry_run=true` : validation à blanc). Détail : « Validation des journaux » | 200 |
 | GET | `/legal-entities/{code}/vouchers/{voucher}` | Lit une pièce validée et ses lignes | 200 |
 | GET | `/legal-entities/{code}/general-journal-entries` | Liste les pièces (filtres `from_date`, `to_date`, `journal_name`, `transaction_type`, `account`) | 200 |
+| POST | `/legal-entities/{code}/vouchers/{voucher}/reverse` | Contre-passe une pièce (`accounting_date`, `journal_name`, `text` facultatifs ; `?dry_run=true`). Détail : « Contre-passation et extourne » | 200 |
+| GET | `/legal-entities/{code}/scheduled-reversals?up_to=` | Extournes dues à la date et non encore passées | 200 |
+| POST | `/legal-entities/{code}/scheduled-reversals/run` | Extourne les pièces dues ; corps `{"up_to": "2026-08-01"}` ; `?dry_run=true` | 200 |
 
 Notes :
 
@@ -607,6 +669,7 @@ Notes :
 
 ## Historique
 
+- T-011 (19/12/2026) : contre-passation d'une pièce validée (journal miroir et pièce `REVERSAL`, `reversals.py`), extourne à date idempotente, RG-22 à la validation, 3 routes. 45 tests d'acceptation, suite complète verte. En revue (revue du contrôleur comptable en cours).
 - T-010 (19/12/2026) : validation des journaux en écritures définitives (`general_journal_entry`, `general_journal_account_entry`, migration 0011), numéros de document par séquence continue ou non (`is_continuous`), contrôles collectés avant écriture, validation à blanc, immuabilité en base, garde du référentiel sur les comptes mouvementés, 3 routes. Structurante : en revue, en attente de validation (ADR-005 à valider).
 - T-009 (19/12/2026) : saisie du journal général en brouillon (`journal_header`, `journal_line`, migration 0010), numéro de journal à la création, contrôles de ligne groupés à la saisie, récapitulatif par pièce, 7 routes. Terminée.
 - T-008 (19/12/2026) : séquences de numérotation par entité (`number_sequence`), noms de journaux (`journal_name`, type `GENERAL`), séquence de journal du ledger, clés composites « même entité » (RG-09), attribution sous verrou sans trou (RG-08), migration 0009, 9 routes. Terminée.
